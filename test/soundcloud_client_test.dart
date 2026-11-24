@@ -363,4 +363,169 @@ void main() {
       ),
     );
   });
+
+  test('resolves a profile link to a user', () async {
+    final requests = <Uri>[];
+    final mock = MockClient((request) async {
+      if (request.url.host == 'player.test') {
+        return http.Response(
+          '<script src="https://assets.test/app.js"></script>',
+          200,
+        );
+      }
+      if (request.url.host == 'assets.test') {
+        return http.Response('client_id:"$freshId"', 200);
+      }
+      requests.add(request.url);
+      return http.Response(
+        jsonEncode({
+          'kind': 'user',
+          'id': 7,
+          'username': 'Artist',
+          'permalink_url': 'https://soundcloud.com/artist',
+          'followers_count': 1200,
+        }),
+        200,
+      );
+    });
+    final client = SoundCloudClient(
+      httpClient: mock,
+      baseUrl: 'https://api.test',
+      playerUrl: 'https://player.test/',
+      assetPrefix: 'https://assets.test/',
+    );
+
+    final user = await client.resolveProfile(
+      'https://soundcloud.com/artist/likes?utm=1',
+    );
+
+    expect(user.id, 7);
+    expect(user.username, 'Artist');
+    expect(requests.single.path, '/resolve');
+    expect(
+      requests.single.queryParameters['url'],
+      'https://soundcloud.com/artist',
+    );
+  });
+
+  test('resolves a profile link without a scheme', () async {
+    final requests = <Uri>[];
+    final mock = MockClient((request) async {
+      if (request.url.host == 'player.test') {
+        return http.Response(
+          '<script src="https://assets.test/app.js"></script>',
+          200,
+        );
+      }
+      if (request.url.host == 'assets.test') {
+        return http.Response('client_id:"$freshId"', 200);
+      }
+      requests.add(request.url);
+      return http.Response(
+        jsonEncode({'kind': 'user', 'id': 7, 'username': 'Artist'}),
+        200,
+      );
+    });
+    final client = SoundCloudClient(
+      httpClient: mock,
+      baseUrl: 'https://api.test',
+      playerUrl: 'https://player.test/',
+      assetPrefix: 'https://assets.test/',
+    );
+
+    final user = await client.resolveProfile('www.soundcloud.com/artist/likes');
+
+    expect(user.id, 7);
+    expect(
+      requests.single.queryParameters['url'],
+      'https://soundcloud.com/artist',
+    );
+  });
+
+  test('falls back to a username search for a bare name', () async {
+    final mock = MockClient((request) async {
+      if (request.url.host == 'player.test') {
+        return http.Response(
+          '<script src="https://assets.test/app.js"></script>',
+          200,
+        );
+      }
+      if (request.url.host == 'assets.test') {
+        return http.Response('client_id:"$freshId"', 200);
+      }
+      if (request.url.path == '/resolve') {
+        return http.Response('{}', 404);
+      }
+      return http.Response(
+        jsonEncode({
+          'collection': [
+            {'id': 9, 'username': 'Artist', 'followers_count': 3},
+          ],
+        }),
+        200,
+      );
+    });
+    final client = SoundCloudClient(
+      httpClient: mock,
+      baseUrl: 'https://api.test',
+      playerUrl: 'https://player.test/',
+      assetPrefix: 'https://assets.test/',
+    );
+
+    final user = await client.resolveProfile('Artist');
+
+    expect(user.id, 9);
+  });
+
+  test('reads likes, skips playlists and follows the next page', () async {
+    final mock = MockClient((request) async {
+      if (request.url.host == 'player.test') {
+        return http.Response(
+          '<script src="https://assets.test/app.js"></script>',
+          200,
+        );
+      }
+      if (request.url.host == 'assets.test') {
+        return http.Response('client_id:"$freshId"', 200);
+      }
+      if (request.url.queryParameters['offset'] == '2') {
+        return http.Response(
+          jsonEncode({
+            'collection': [
+              {'kind': 'like', 'track': trackJson(2, title: 'Second')},
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'collection': [
+            {'kind': 'like', 'track': trackJson(1, title: 'First')},
+            {
+              'kind': 'like',
+              'playlist': {'id': 8, 'title': 'A set'},
+            },
+          ],
+          'next_href': 'https://api.test/users/7/likes?offset=2',
+        }),
+        200,
+      );
+    });
+    final client = SoundCloudClient(
+      httpClient: mock,
+      baseUrl: 'https://api.test',
+      playerUrl: 'https://player.test/',
+      assetPrefix: 'https://assets.test/',
+    );
+
+    final first = await client.userLikes(7);
+    expect(first.collection.single.title, 'First');
+    expect(first.nextHref, isNotNull);
+
+    final second = await client.nextLikes(first);
+    expect(second, isNotNull);
+    expect(second!.collection.single.title, 'Second');
+    expect(await client.nextLikes(second), isNull);
+  });
 }

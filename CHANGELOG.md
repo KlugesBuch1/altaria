@@ -3,6 +3,23 @@
 All notable changes to altaria are documented here. The project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Listen
+
+- Import the public likes of a SoundCloud profile by link or permalink.
+- Favorite tracks from search, playlists, the player and the library. Imported
+  and local favorites merge into one list keyed by track id.
+- Create local playlists, add or remove tracks and play a whole set.
+- Listening history, recorded when a stream starts, newest first.
+- Library tab with Favorites, Playlists and History.
+
+### Backup
+
+- One JSON backup now carries training data plus favorites, playlists and
+  listening history. Version 1 training backups still import and leave the
+  library alone.
+
 ## [1.0.0] - 2026-11-15
 
 First public release.

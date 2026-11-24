@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../library/ui/library_screen.dart';
 import '../training/models.dart';
 import '../training/training_scope.dart';
 import '../training/ui/history_screen.dart';
@@ -57,7 +58,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   int get _selectedIndex =>
-      _mode == AppMode.listen ? _listenTab : 2 + _trainTab;
+      _mode == AppMode.listen ? _listenTab : 3 + _trainTab;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +84,7 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   const SearchScreen(),
                   const BrowseScreen(),
+                  const LibraryScreen(),
                   WorkoutScreen(
                     onOpenRoutines: () => setState(() => _trainTab = 1),
                     onOpenHistory: () => setState(() => _trainTab = 2),
@@ -143,6 +145,11 @@ class _HomeShellState extends State<HomeShell> {
                       icon: Icon(Icons.explore_outlined),
                       selectedIcon: Icon(Icons.explore_rounded),
                       label: 'Browse',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.library_music_outlined),
+                      selectedIcon: Icon(Icons.library_music_rounded),
+                      label: 'Library',
                     ),
                   ],
           ),

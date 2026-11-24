@@ -30,6 +30,11 @@ and that build has been installed and run on a physical iPhone.
 | <img src="docs/listen.png" width="330" alt="Search results for Loveless by My Bloody Valentine, with the mini player playing"> | <img src="docs/player.png" width="330" alt="Now playing from Loveless by My Bloody Valentine"> |
 | **Listen.** Search for *Loveless* by My Bloody Valentine and keep it playing above the tabs. | **Now playing from *Loveless*.** Artwork, scrubber, transport and the queue in one screen. |
 
+| Library | Local playlist |
+| --- | --- |
+| <img src="docs/library.png" width="330" alt="The Library tab with 1,648 merged favorites and the import action"> | <img src="docs/playlist.png" width="330" alt="A local playlist named Gym with one track"> |
+| **Library.** Imported likes and local favorites in one list. | **Playlist.** A local set built from those favorites. |
+
 | Train | Session |
 | --- | --- |
 | <img src="docs/train-home.png" width="330" alt="The Train workout tab with the mini player above the tabs"> | <img src="docs/train-session.png" width="330" alt="A workout with three completed sets and the rest timer running"> |
@@ -39,6 +44,10 @@ and that build has been installed and run on a physical iPhone.
 
 - Search tracks, playlists and artists, with pagination and deduplication.
 - Browse the trending charts.
+- Import the public likes of any SoundCloud profile into one local favorites
+  list. Tracks you favorite in the app merge into the same list.
+- Create local playlists, add tracks from favorites and play them back.
+- See listening history, newest first.
 - Queue tracks, move next and previous, seek, and see elapsed and total time.
 - Keep playing in the background with lock-screen artwork and controls.
 - Pause for calls and headphone unplug, then resume.
@@ -175,6 +184,28 @@ kg/lb conversion, Epley 1RM, plate combinations, warm-up percentages, volume and
 PRs. The UI reads them through `TrainingStore`, which also persists the last mode
 and refreshes History and Progress after writes.
 
+### Local music library
+
+Favorites, playlists and listening history live in a second SQLite database,
+`altaria_library.db`, behind `LibraryRepository` and `LibraryStore`. The library
+schema is separate from the training schema, so training import and reset never
+touch music.
+
+A favorite is keyed by the SoundCloud track id. `local` and `imported` flags
+record where it came from; importing a profile's likes updates existing rows
+instead of duplicating them, which is the merge. Tracks are stored as a JSON
+snapshot with their transcodings, so a saved favorite still resolves a fresh
+stream after a restart.
+
+Profile import reads the public likes of the given link or permalink through
+`SoundCloudClient.resolveProfile` and `userLikes`; it pages up to 2,000 tracks
+and skips likes that point at playlists. Private likes need an account and stay
+out.
+
+`AltariaAudioHandler.onTrackStarted` fires only after a stream resolves, and
+`main.dart` forwards it to `LibraryStore.recordPlay`. History keeps the newest
+500 plays and collapses the same track within 45 seconds.
+
 ### Rest notification versus audio focus
 
 The rest timer is app-owned. It schedules a notification on a separate Android
@@ -191,12 +222,14 @@ permission path in `Info.plist`/`AppDelegate`.
 
 ### Backup
 
-The full JSON backup contains settings, every exercise (including custom and
-archived), routines, workouts and sets, body metrics and progress photos
-(base64). It is written to a temporary file and sent through the system share
-sheet. CSV export contains finished-workout set rows. Import replaces local
-training data in one transaction and then re-seeds any missing catalogue names.
-There is no cloud sync.
+The full JSON backup is `altaria-backup` version 2: a `training` payload with
+settings, every exercise (including custom and archived), routines, workouts and
+sets, body metrics and progress photos (base64), plus a `library` payload with
+favorites, playlists and listening history. It is written to a temporary file and
+sent through the system share sheet. CSV export contains finished-workout set
+rows. Restoring replaces training data in one transaction and library data in
+another, then re-seeds any missing catalogue names. Version 1 training backups
+still import and leave the library alone. There is no cloud sync.
 
 ## Deliberate cuts
 
@@ -211,9 +244,11 @@ There is no cloud sync.
 ## Verified
 
 - `flutter analyze`: no issues.
-- `flutter test`: 52 tests, all passing. They cover the old music behavior,
-  calculators, repository persistence/import, set logging, routine editing and
-  the mode switch.
+- `flutter test`: 70 tests, all passing. They cover the old music behavior,
+  calculators, repository persistence/import, set logging, routine editing, the
+  mode switch, music-model round-trips, the library repository (favorite merge,
+  playlist order, history dedupe, export/restore), the heart button and the
+  version 2 backup split.
 - Release APK **1.0.0+1** installed on an Android 15 emulator.
 - Airplane-mode fresh install: created a custom movement and routine, logged
   three sets, saw the rest alert, finished, and found History and a PR. After
@@ -222,6 +257,12 @@ There is no cloud sync.
   while the separate rest channel fired.
 - JSON backup exported, local data reset, import restored the same routines,
   workouts, settings, body metric and photo. CSV export opened the share sheet.
+- Music library on the emulator: imported 1,647 public likes from a SoundCloud
+  profile, favorited a search result, and saw 1,648 merged favorites with the
+  local one first. Created a playlist, played it, and saw the history row.
+- Version 2 backup: a 3.79 MB file held 1,648 tracks, the playlist, one history
+  row and the 201 exercises. Deleted the playlist and cleared history, restored
+  the file through the system picker, and both came back.
 - The unsigned iOS IPA built by the `ios` workflow was sideloaded and run on a
   physical iPhone.
 - The Apple-signed iOS export has not been run; it requires the secrets above.
@@ -238,6 +279,8 @@ remain in [ADR 0001](docs/adr/0001-dart-api-client.md).
 ```text
 lib/data/       SoundCloud client and music models
 lib/playback/   queue and the single audio handler
+lib/library/    favorites, local playlists, history, library UI and backup data
+lib/backup/     one-file backup that wraps training and library payloads
 lib/ui/         Listen screens, shell and shared player
 lib/training/   models, calculators, database, repository, store and Train UI
 tool/smoke.dart hits the real API: dart run tool/smoke.dart

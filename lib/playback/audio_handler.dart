@@ -31,6 +31,9 @@ class AltariaAudioHandler extends BaseAudioHandler with SeekHandler {
   final Queue playQueue = Queue();
   final _errors = StreamController<String>.broadcast();
 
+  /// Called once a track's stream is ready, for the listening history.
+  void Function(Track track)? onTrackStarted;
+
   bool _loading = false;
   bool _changing = false;
   int _loadToken = 0;
@@ -129,6 +132,7 @@ class AltariaAudioHandler extends BaseAudioHandler with SeekHandler {
       if (token != _loadToken) return;
       _loading = false;
       _publishState();
+      onTrackStarted?.call(track);
       if (autoPlay) unawaited(_player.play());
     } catch (error) {
       if (token != _loadToken) return;

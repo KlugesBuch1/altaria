@@ -151,6 +151,55 @@ void main() {
     expect(chart.collection.single.score, 0.8);
   });
 
+  test('round-trips a track through its saved JSON snapshot', () {
+    final original = Track.fromJson({
+      'id': 41,
+      'title': 'Saved',
+      'duration': 240000,
+      'full_duration': 240000,
+      'streamable': true,
+      'policy': 'ALLOW',
+      'genre': 'Ambient',
+      'playback_count': 12,
+      'likes_count': 4,
+      'permalink_url': 'https://soundcloud.com/artist/saved',
+      'artwork_url': 'https://i1.sndcdn.com/artworks-saved-large.jpg',
+      'user': {
+        'id': 8,
+        'username': 'Artist',
+        'permalink_url': 'https://soundcloud.com/artist',
+        'followers_count': 1200,
+      },
+      'media': {
+        'transcodings': [
+          {
+            'url': 'https://api.test/media/160',
+            'preset': 'aac_160k',
+            'snipped': false,
+            'format': {'protocol': 'hls', 'mime_type': 'audio/mp4'},
+          },
+        ],
+      },
+    });
+
+    final restored = Track.fromJson(original.toJson());
+
+    expect(restored.id, original.id);
+    expect(restored.title, original.title);
+    expect(restored.artist, original.artist);
+    expect(restored.imageUrl, original.imageUrl);
+    expect(restored.permalinkUrl, original.permalinkUrl);
+    expect(restored.duration, original.duration);
+    expect(restored.genre, original.genre);
+    expect(restored.playbackCount, original.playbackCount);
+    expect(restored.likesCount, original.likesCount);
+    expect(restored.isPlayable, isTrue);
+    expect(
+      restored.playbackOrder.map((item) => item.url).toList(),
+      original.playbackOrder.map((item) => item.url).toList(),
+    );
+  });
+
   test('keeps artwork urls that have no known suffix', () {
     expect(
       artworkAt('https://i1.sndcdn.com/artworks-x.jpg'),

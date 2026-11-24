@@ -109,6 +109,93 @@ class SoundCloudClient {
     return Page.fromJson(json, Track.fromJson);
   }
 
+  Future<User> resolveProfile(String input) async {
+    final text = input.trim();
+    if (text.isEmpty) {
+      throw const SoundCloudException('Enter a SoundCloud profile.');
+    }
+    try {
+      final json = await _getJson(
+        '/resolve',
+        query: {'url': _profileUrl(text)},
+      );
+      if (json['kind'] == 'user') return User.fromJson(json);
+      throw const SoundCloudException('That link is not a SoundCloud profile.');
+    } on SoundCloudException catch (error) {
+      if (text.contains('soundcloud.com') || error.status != 404) rethrow;
+    }
+    final page = await searchUsers(text, limit: 10);
+    for (final user in page.collection) {
+      if (user.username.toLowerCase() == text.toLowerCase()) return user;
+    }
+    throw const SoundCloudException('No profile matched that name.');
+  }
+
+  Future<Page<Track>> userLikes(int userId, {int limit = 200}) async {
+    final json = await _getJson(
+      '/users/$userId/likes',
+      query: {'limit': '$limit'},
+    );
+    return _likePage(json);
+  }
+
+  Future<Page<Track>?> nextLikes(Page<Track> page) async {
+    final href = page.nextHref;
+    if (href == null) return null;
+    final parsed = Uri.parse(href);
+    final uri = parsed.hasScheme
+        ? parsed
+        : Uri.parse(_baseUrl).resolveUri(parsed);
+    return _likePage(await _getJsonUri(uri));
+  }
+
+  String _profileUrl(String text) {
+    var value = text;
+    if (!value.contains('://') &&
+        RegExp(
+          r'^(www\.|m\.|on\.)?soundcloud\.com/',
+          caseSensitive: false,
+        ).hasMatch(value)) {
+      value = 'https://$value';
+    }
+    if (value.contains('soundcloud.com')) {
+      final uri = Uri.tryParse(value);
+      if (uri != null && uri.host.isNotEmpty) {
+        var host = uri.host.toLowerCase();
+        if (host == 'www.soundcloud.com') host = 'soundcloud.com';
+        final segments = uri.pathSegments
+            .where((segment) => segment.isNotEmpty)
+            .toList();
+        if (segments.isNotEmpty) {
+          final scheme = uri.scheme.isEmpty ? 'https' : uri.scheme;
+          return '$scheme://$host/${segments.first}';
+        }
+      }
+    }
+    final slug = text.replaceFirst(RegExp(r'^@'), '');
+    final base = playerUrl.endsWith('/') ? playerUrl : '$playerUrl/';
+    return '$base${Uri.encodeComponent(slug)}';
+  }
+
+  Page<Track> _likePage(Json json) {
+    final collection = <Track>[];
+    final raw = json['collection'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Json) continue;
+        final track = item['track'];
+        if (track is Json) collection.add(Track.fromJson(track));
+      }
+    }
+    final nextHref = json['next_href'];
+    final total = json['total_results'];
+    return Page(
+      collection: collection,
+      nextHref: nextHref is String ? nextHref : null,
+      totalResults: total is num ? total.toInt() : null,
+    );
+  }
+
   Future<Playlist> playlist(int id) async {
     final json = await _getJson('/playlists/$id');
     return Playlist.fromJson(json);

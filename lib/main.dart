@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'data/soundcloud_client.dart';
+import 'library/library_database.dart';
+import 'library/library_repository.dart';
+import 'library/library_store.dart';
 import 'playback/audio_handler.dart';
 import 'theme.dart';
 import 'training/database.dart';
@@ -23,6 +28,11 @@ Future<void> main() async {
     notifier: notifier,
   );
 
+  final libraryDatabase = await LibraryDatabase.open();
+  final library = await LibraryStore.load(
+    repository: LibraryRepository(libraryDatabase),
+  );
+
   final api = SoundCloudClient();
   final player = await AudioService.init(
     builder: () => AltariaAudioHandler(api: api),
@@ -38,5 +48,10 @@ Future<void> main() async {
       artDownscaleHeight: 800,
     ),
   );
-  runApp(AltariaApp(api: api, player: player, training: training));
+  player.onTrackStarted = (track) {
+    unawaited(library.recordPlay(track));
+  };
+  runApp(
+    AltariaApp(api: api, player: player, training: training, library: library),
+  );
 }

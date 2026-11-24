@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
+import '../library/ui/favorite_button.dart';
 import '../theme.dart';
 import 'format.dart';
 
@@ -110,6 +111,7 @@ class TrackTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            FavoriteButton(track: track),
             trailing ??
                 Icon(
                   unplayable

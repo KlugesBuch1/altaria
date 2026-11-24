@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
 import '../data/models.dart';
+import '../library/ui/favorite_button.dart';
 import '../playback/audio_handler.dart';
 import '../theme.dart';
 import 'artwork.dart';
@@ -68,6 +69,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             style: Theme.of(context).textTheme.bodyLarge
                                 ?.copyWith(color: muted),
                           ),
+                          if (track != null) ...[
+                            const SizedBox(height: 6),
+                            FavoriteButton(track: track, size: 26),
+                          ],
                           if (track?.isPreview ?? false) ...[
                             const SizedBox(height: 10),
                             const _PreviewBadge(),

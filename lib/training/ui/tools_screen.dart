@@ -119,7 +119,7 @@ class ToolsScreen extends StatelessWidget {
               leading: const Icon(Icons.settings_outlined, color: frost),
               title: const Text('Settings & backup'),
               subtitle: const Text(
-                'Units, rest, plates, notifications, JSON and CSV.',
+                'Units, rest, plates, notifications, backup and restore.',
               ),
               trailing: const Icon(Icons.chevron_right_rounded, color: muted),
               onTap: () => Navigator.of(context).push(

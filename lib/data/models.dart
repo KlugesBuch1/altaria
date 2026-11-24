@@ -48,6 +48,14 @@ class User {
   final int? followersCount;
 
   String? get imageUrl => artworkAt(avatarUrl, size: 't300x300');
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'username': username,
+    'permalink_url': permalinkUrl,
+    'avatar_url': avatarUrl,
+    'followers_count': followersCount,
+  };
 }
 
 class Transcoding {
@@ -78,6 +86,13 @@ class Transcoding {
   final bool snipped;
 
   bool get isClear => protocol == 'progressive' || protocol == 'hls';
+
+  Map<String, dynamic> toJson() => {
+    'url': url,
+    'preset': preset,
+    'snipped': snipped,
+    'format': {'protocol': protocol, 'mime_type': mimeType},
+  };
 }
 
 class Track {
@@ -155,6 +170,26 @@ class Track {
   }
 
   bool get isPlayable => streamable && playbackOrder.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'user': user?.toJson(),
+    'artwork_url': artworkUrl,
+    'permalink_url': permalinkUrl,
+    'duration': duration.inMilliseconds,
+    'full_duration': fullDuration?.inMilliseconds,
+    'streamable': streamable,
+    'policy': policy,
+    'genre': genre,
+    'playback_count': playbackCount,
+    'likes_count': likesCount,
+    'media': {
+      'transcodings': transcodings
+          .map((item) => item.toJson())
+          .toList(growable: false),
+    },
+  };
 
   static List<Transcoding> _sorted(List<Transcoding> input) {
     int rank(Transcoding item) {

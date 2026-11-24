@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../backup/app_backup.dart';
+import '../../library/library_scope.dart';
 import '../../theme.dart';
 import '../models.dart';
 import '../training_scope.dart';
@@ -141,7 +143,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _exportJson() async {
     await _run(() async {
       final store = TrainingScope.of(context);
-      final content = await store.exportJson();
+      final libraryStore = LibraryScope.of(context);
+      final training = await store.exportJson();
+      final library = await libraryStore.exportJson();
+      final content = AppBackup.export(
+        trainingJson: training,
+        libraryJson: library,
+      );
       await _shareFile(
         content: content,
         filename: 'altaria-backup-${_dateStamp()}.json',
@@ -165,10 +173,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _importJson() async {
     final confirmed = await confirmAction(
       context,
-      title: 'Import a backup?',
+      title: 'Restore a backup?',
       message:
-          'The routines, workouts, settings and custom movements in the file '
-          'replace what is on this device.',
+          'Training data, workout history, favorites, playlists and listening '
+          'history in the file replace what is on this device. A version 1 '
+          'backup restores training data only.',
       confirmLabel: 'Choose file',
       destructive: true,
     );
@@ -181,10 +190,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (file == null) return;
       final content = utf8.decode(await file.readAsBytes());
       if (!mounted) return;
-      await TrainingScope.of(context).importBackup(content);
+      final parts = AppBackup.split(content);
+      final store = TrainingScope.of(context);
+      final library = LibraryScope.of(context);
+      await store.importBackup(parts.trainingJson);
+      final libraryJson = parts.libraryJson;
+      if (libraryJson != null) await library.importLibrary(libraryJson);
       if (!mounted) return;
-      _syncFrom(TrainingScope.of(context).settings);
-      _toast('Backup imported.');
+      _syncFrom(store.settings);
+      _toast(
+        libraryJson == null ? 'Training backup restored.' : 'Backup restored.',
+      );
     });
   }
 
@@ -194,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: 'Reset local training data?',
       message:
           'Workouts, routines, records, body metrics and settings are deleted '
-          'from this device. The music catalogue is not touched.',
+          'from this device. Favorites, playlists and listening history stay.',
       confirmLabel: 'Reset',
       destructive: true,
     );
@@ -493,30 +509,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Export a full JSON backup or a CSV of finished workouts '
-                  'through the share sheet.',
+                  'One JSON file holds your training data, workout history, '
+                  'favorites, playlists and listening history. CSV exports '
+                  'finished workout sets.',
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: muted, height: 1.4),
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _working ? null : _exportJson,
-                        icon: const Icon(Icons.archive_outlined, size: 18),
-                        label: const Text('JSON backup'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _working ? null : _exportCsv,
-                        icon: const Icon(Icons.table_chart_outlined, size: 18),
-                        label: const Text('CSV export'),
-                      ),
-                    ),
-                  ],
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _working ? null : _exportJson,
+                    icon: const Icon(Icons.archive_outlined, size: 18),
+                    label: const Text('Back up all data'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _working ? null : _exportCsv,
+                    icon: const Icon(Icons.table_chart_outlined, size: 18),
+                    label: const Text('CSV workout export'),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -524,7 +539,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _working ? null : _importJson,
                     icon: const Icon(Icons.file_open_outlined, size: 18),
-                    label: const Text('Import JSON backup'),
+                    label: const Text('Restore backup'),
                   ),
                 ),
                 const SizedBox(height: 6),

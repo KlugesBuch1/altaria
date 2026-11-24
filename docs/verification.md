@@ -217,6 +217,37 @@ physical iPhone, where it installed and ran. This covers the unsigned iOS build,
 packaging and install path. The Apple-signed export job is skipped without the
 signing secrets and has not been exercised.
 
+## Music library and version 2 backup (2026-11-24)
+
+This run used a debug APK built from the same tree on the Android 15 emulator.
+`flutter analyze` reported no issues and `flutter test` ended with
+`+70: All tests passed!`.
+
+1. Opened **Library**, chose **Import from SoundCloud**, entered the permalink
+   `mrsuicidesheep` and imported **1,647** public likes. The dialog reported the
+   count and the list showed filled hearts.
+2. Searched for `loveless` and favorited the first result from the tile heart.
+   **Library > Favorites** then showed **1,648 SAVED**, with the local favorite
+   first and the imported ones after it. This is the merge rule in practice.
+3. Created the playlist **Gym**, added that track, pressed **Play all**, and the
+   mini player started playing while the playlist screen showed the track. The
+   history tab then showed **1 RECENT** with the play time.
+4. Switched to Train while the track played. Workout, Routines, History and
+   Progress were reachable, the mini player stayed above the tabs, and the media
+   session kept playing.
+5. Chose **Back up all data** from Settings. The share sheet received
+   `altaria-backup-2026-11-24.json` (3.79 MB). Pulling the temporary file with
+   `run-as` showed `format=altaria-backup`, `version=2`, a training payload with
+   201 exercises and three workouts, and a library payload with 1,648 tracks,
+   1,648 favorites, one playlist with one track and one history row.
+6. Deleted the Gym playlist, cleared history, then used **Restore backup** and
+   picked that file through the system document picker. The playlist and the
+   history row came back, and Favorites still showed 1,648. Relaunching the app
+   kept the library and the training rows in place.
+
+The library screen and playlist screen are shown in `library.png` and
+`playlist.png`.
+
 ## What was not run
 
 - The Apple-signed IPA export was not run; it is skipped while the signing
@@ -230,6 +261,13 @@ signing secrets and has not been exercised.
 - This build avoids exact-alarm permission. If Android kills the training
   process, the fallback rest notification is an inexact scheduled alert. While
   the process is alive, the app posts the rest alert when its own countdown ends.
+- The music-library change was verified only on Android. The iOS build and
+  sideload were not repeated for it.
+- Private-likes import was not exercised; the client maps 401/403 to a readable
+  error. A failed stream was not played on device to confirm the history hook
+  stays silent, though the callback runs only after `_openStream` resolves.
+- Version 1 backup passthrough is covered by unit tests; on device the picker
+  restored a version 2 file.
 
 ## Deliberate cuts
 
