@@ -14,25 +14,34 @@ class EatSettingsScreen extends StatefulWidget {
 
 class _EatSettingsScreenState extends State<EatSettingsScreen> {
   final _goal = TextEditingController();
+  final _key = TextEditingController();
+  final _model = TextEditingController();
   bool _loaded = false;
   bool _working = false;
+  bool _aiBusy = false;
+  bool _keyVisible = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_loaded) return;
     _loaded = true;
-    _syncFrom(EatScope.of(context).settings);
+    final store = EatScope.of(context);
+    _syncFrom(store.settings, store.aiKey);
   }
 
   @override
   void dispose() {
     _goal.dispose();
+    _key.dispose();
+    _model.dispose();
     super.dispose();
   }
 
-  void _syncFrom(EatSettings settings) {
+  void _syncFrom(EatSettings settings, String aiKey) {
     _goal.text = '${settings.calorieGoal}';
+    _model.text = settings.aiModel;
+    _key.text = aiKey;
     if (mounted) setState(() {});
   }
 
@@ -48,6 +57,27 @@ class _EatSettingsScreenState extends State<EatSettingsScreen> {
     _toast('Calorie goal saved.');
   }
 
+  Future<void> _saveAi() async {
+    if (_aiBusy) return;
+    final model = _model.text.trim();
+    if (model.isEmpty) {
+      _toast('Enter a model name.');
+      return;
+    }
+    setState(() => _aiBusy = true);
+    try {
+      final store = EatScope.of(context);
+      await store.saveAiKey(_key.text);
+      await store.saveSettings(store.settings.copyWith(aiModel: model));
+      if (!mounted) return;
+      _toast(store.aiConnected ? 'AI settings saved.' : 'AI key removed.');
+    } catch (error) {
+      if (mounted) _toast('$error');
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
+  }
+
   Future<void> _reset() async {
     final confirmed = await confirmAction(
       context,
@@ -61,9 +91,10 @@ class _EatSettingsScreenState extends State<EatSettingsScreen> {
     if (!confirmed || !mounted) return;
     setState(() => _working = true);
     try {
-      await EatScope.of(context).resetDiary();
+      final store = EatScope.of(context);
+      await store.resetDiary();
       if (!mounted) return;
-      _syncFrom(EatScope.of(context).settings);
+      _syncFrom(store.settings, store.aiKey);
       _toast('Food diary reset.');
     } catch (error) {
       if (mounted) _toast('$error');
@@ -82,13 +113,14 @@ class _EatSettingsScreenState extends State<EatSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final store = EatScope.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         const TrainingHeader(
           eyebrow: 'Eat',
           title: 'Settings',
-          subtitle: 'The calorie goal and the local diary.',
+          subtitle: 'The calorie goal, the AI estimate and the local diary.',
         ),
         const SizedBox(height: 20),
         const TrainingSectionTitle(title: 'Daily goal'),
@@ -121,6 +153,85 @@ class _EatSettingsScreenState extends State<EatSettingsScreen> {
                 child: OutlinedButton(
                   onPressed: _saveGoal,
                   child: const Text('Save goal'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        TrainingSectionTitle(
+          title: 'AI estimate',
+          action: TrainingTag(
+            label: store.aiConnected ? 'Connected' : 'No key',
+            color: store.aiConnected ? frost : muted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TrainingCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Describe a meal or add a photo and Gemini estimates the '
+                'calories and macros. You still check the portion before '
+                'anything is saved.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: muted,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              const FieldLabel('Gemini API key'),
+              TextField(
+                key: const Key('ai-key'),
+                controller: _key,
+                obscureText: !_keyVisible,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  hintText: 'AIza…',
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _keyVisible = !_keyVisible),
+                    tooltip: _keyVisible ? 'Hide key' : 'Show key',
+                    icon: Icon(
+                      _keyVisible
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Create one at aistudio.google.com/apikey. Leave the field '
+                'empty to disconnect.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              const SizedBox(height: 12),
+              const FieldLabel('Model'),
+              TextField(
+                key: const Key('ai-model'),
+                controller: _model,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(hintText: defaultFoodAiModel),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _aiBusy ? null : _saveAi,
+                  child: Text(_aiBusy ? 'Saving…' : 'Save AI settings'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'The key stays in this app\'s local database and is left out '
+                'of backups. The meal text or photo goes to Google when you '
+                'tap estimate.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: muted,
+                  height: 1.35,
                 ),
               ),
             ],

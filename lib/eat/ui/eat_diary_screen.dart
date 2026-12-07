@@ -4,11 +4,14 @@ import '../../theme.dart';
 import '../../training/ui/widgets.dart';
 import '../eat_scope.dart';
 import '../models.dart';
+import 'ai_estimate_sheet.dart';
 import 'food_entry_sheet.dart';
 import 'format.dart';
 
 class EatDiaryScreen extends StatefulWidget {
-  const EatDiaryScreen({super.key});
+  const EatDiaryScreen({super.key, this.onOpenSettings});
+
+  final VoidCallback? onOpenSettings;
 
   @override
   State<EatDiaryScreen> createState() => _EatDiaryScreenState();
@@ -54,6 +57,50 @@ class _EatDiaryScreenState extends State<EatDiaryScreen> {
     }
   }
 
+  Future<void> _aiEstimate() async {
+    if (_busy) return;
+    final store = EatScope.of(context);
+    if (!store.aiConnected) {
+      final open = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: panelHigh,
+          title: const Text('Connect an AI estimator'),
+          content: const Text(
+            'AI estimates use your own Google Gemini API key. Add it once in '
+            'Eat settings, then describe a meal or add a photo here.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      );
+      if (open == true) widget.onOpenSettings?.call();
+      return;
+    }
+    final draft = await showModalBottomSheet<FoodEntry>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: panelHigh,
+      showDragHandle: true,
+      builder: (_) => AiEstimateSheet(
+        day: _day,
+        apiKey: store.aiKey,
+        model: store.settings.aiModel,
+        onOpenSettings: () => widget.onOpenSettings?.call(),
+      ),
+    );
+    if (draft == null || !mounted) return;
+    await _openFoodSheet(initial: draft);
+  }
+
   Future<void> _delete(FoodEntry entry) async {
     final store = EatScope.of(context);
     try {
@@ -97,14 +144,26 @@ class _EatDiaryScreenState extends State<EatDiaryScreen> {
         const SizedBox(height: 12),
         _CalorieSummary(totals: totals, goal: goal),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            key: const Key('add-food'),
-            onPressed: _busy ? null : () => _openFoodSheet(),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add food'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: const Key('add-food'),
+                onPressed: _busy ? null : () => _openFoodSheet(),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add food'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('ai-estimate'),
+                onPressed: _busy ? null : _aiEstimate,
+                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: const Text('AI estimate'),
+              ),
+            ),
+          ],
         ),
         if (store.error != null) ...[
           const SizedBox(height: 12),

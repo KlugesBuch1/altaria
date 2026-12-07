@@ -160,7 +160,9 @@ class _HomeShellState extends State<HomeShell> {
                   const RoutinesScreen(),
                   const HistoryScreen(),
                   const ProgressScreen(),
-                  const EatDiaryScreen(),
+                  EatDiaryScreen(
+                    onOpenSettings: () => setState(() => _eatTab = 2),
+                  ),
                   const EatTrendsScreen(),
                   const EatSettingsScreen(),
                 ],
