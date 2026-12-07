@@ -104,7 +104,7 @@ class EatTrendsScreen extends StatelessWidget {
                 _WeekChart(days: days, totals: totals, goal: goal),
                 const SizedBox(height: 8),
                 Text(
-                  'Rose bars went over your goal.',
+                  'Bars turn rose when a day goes over the goal.',
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],
@@ -192,7 +192,11 @@ class _WeekChart extends StatelessWidget {
                           ? 3
                           : 6 + (totals[index].calories / maxValue) * 92,
                       decoration: BoxDecoration(
-                        color: totals[index].calories > goal ? rose : ember,
+                        color: totals[index].calories == 0
+                            ? hairline
+                            : totals[index].calories > goal
+                            ? rose
+                            : ember,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(4),
                         ),
@@ -235,6 +239,11 @@ class _RecentDayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final difference = totals.calories - goal;
+    final delta = difference == 0
+        ? 'on goal'
+        : difference > 0
+        ? '${formatCalories(difference)} over'
+        : '${formatCalories(-difference)} under';
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       child: Row(
@@ -272,9 +281,7 @@ class _RecentDayRow extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                difference > 0
-                    ? '+${formatCalories(difference)}'
-                    : formatCalories(difference),
+                delta,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: difference > 0 ? rose : frost,
                 ),
