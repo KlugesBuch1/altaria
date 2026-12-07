@@ -41,6 +41,11 @@ and that build has been installed and run on a physical iPhone.
 | <img src="docs/train-home.png" width="330" alt="The Train workout tab with the mini player above the tabs"> | <img src="docs/train-session.png" width="330" alt="A workout with three completed sets and the rest timer running"> |
 | **Train.** Start empty or from a routine. The mini player stays above the bottom tabs. | **Session.** Three sets logged and the rest timer running; music keeps playing. |
 
+| Eat | Trends |
+| --- | --- |
+| <img src="docs/eat-diary.png" width="330" alt="The Eat diary with a 650 kcal chicken rice bowl and 1,550 kcal left"> | <img src="docs/eat-trends.png" width="330" alt="Seven-day calorie bars and recent days in the Eat trends tab"> |
+| **Eat.** A daily calorie and macro diary with a goal and an optional AI estimate. | **Trends.** A week against the goal, plus recent days. |
+
 ## Listen
 
 - Search tracks, playlists and artists, with pagination and deduplication.
@@ -277,16 +282,21 @@ is never in the file. There is no cloud sync.
 ## Verified
 
 - `flutter analyze`: no issues.
-- `flutter test`: 88 tests, all passing. They cover the old music behavior,
+- `flutter test`: 89 tests, all passing. They cover the old music behavior,
   calculators, repository persistence/import, set logging, routine editing, the
   mode switch and its narrow-header layout, music-model round-trips, the library
   repository (favorite merge, playlist order, history dedupe, export/restore),
   the heart button, the food repository/store, the Gemini request and response
   parsing, and the version 3 backup split.
-- The Gemini request and parsing run against a fake HTTP client. No live key
-  lives in the repository, so a real estimate has not been run here.
-- The Android debug build compiles with the Eat mode; the new screens have not
-  been run on a device in this change.
+- The Gemini request and parsing run against a fake HTTP client. The live request
+  path also reached Gemini on the emulator with an invalid key and showed its
+  "API key not valid" message. A successful live estimate has not been run
+  because no valid key is stored here.
+- Eat on the Android emulator: switched to Eat, added a 650 kcal meal, saw the
+  daily total and 30% bar, force-stopped and relaunched into Eat with the meal
+  intact. The trends tab and the no-key dialog were checked too.
+- The Android debug build completes. The new screens were exercised on the
+  emulator; the release APK was not rebuilt for this change.
 - Release APK **1.0.0+1** installed on an Android 15 emulator.
 - Airplane-mode fresh install: created a custom movement and routine, logged
   three sets, saw the rest alert, finished, and found History and a PR. After
