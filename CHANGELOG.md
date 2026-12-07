@@ -14,11 +14,20 @@ All notable changes to altaria are documented here. The project uses
 - Listening history, recorded when a stream starts, newest first.
 - Library tab with Favorites, Playlists and History.
 
+### Eat
+
+- A daily calorie and macro diary with a configurable goal, meal groups and a
+  day-by-day view.
+- Seven-day bars and recent days, with over-goal days marked.
+- An optional AI estimate from a meal description or photo. It uses a Google
+  Gemini key stored on the device; the estimate is reviewed before saving.
+
 ### Backup
 
-- One JSON backup now carries training data plus favorites, playlists and
-  listening history. Version 1 training backups still import and leave the
-  library alone.
+- One JSON backup now carries training data, the food diary, favorites,
+  playlists and listening history. Version 2 backups still import and leave the
+  food diary alone; version 1 restores training data only. The AI key is never
+  included.
 
 ## [1.0.0] - 2026-11-15
 

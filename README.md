@@ -1,6 +1,6 @@
 # altaria
 
-Ad-free SoundCloud listening and strength training, in one app.
+Ad-free SoundCloud listening, strength training and a calorie diary, in one app.
 
 **v1.0.0** · [Android APK][apk] · [iOS IPA][ipa] · [release notes][notes] ·
 free, MIT licensed, no account
@@ -9,9 +9,10 @@ free, MIT licensed, no account
 [ipa]: https://github.com/KlugesBuch1/altaria/releases/latest/download/altaria-1.0.0-unsigned.ipa
 [notes]: CHANGELOG.md
 
-Search and play SoundCloud without an account, then switch to a local training
-log built for one hand and no connection. The last mode is remembered, the mini
-player stays above the Train tabs, and music keeps playing through a workout.
+Search and play SoundCloud without an account, switch to a local training log
+built for one hand and no connection, or keep a calorie diary with an optional
+AI estimate. The last mode is remembered, the mini player stays above the tabs,
+and music keeps playing through a workout.
 
 The Android APK installs directly. iOS ships as an unsigned IPA for sideloading,
 and that build has been installed and run on a physical iPhone.
@@ -87,6 +88,20 @@ Training is free and works fully offline. There is no account, paywall, IAP,
 trial, ad or network requirement in the gym. The first launch does not wait for
 SoundCloud discovery to open Train.
 
+## Eat
+
+- A daily diary with a calorie goal, what is left and protein, carbs and fat.
+- Meals grouped as breakfast, lunch, dinner and snack. Edit or delete a row and
+  step back through earlier days.
+- Seven-day bars and a recent-days list, with over-goal days in rose.
+- An optional AI estimate: describe a meal or pick a photo, review the numbers,
+  then save. It uses your own Google Gemini API key, stored on the device and
+  left out of backups.
+- Manual logging works offline. Nothing goes to Google unless you tap estimate.
+
+The calorie diary is local and free. The AI estimate costs whatever your Gemini
+key costs; altaria does not ship a shared key or an account.
+
 ## Build
 
 The current release is **1.0.0+1**. Flutter 3.50 (Dart 3.14), Android SDK 36
@@ -153,13 +168,13 @@ manual dispatch.
 
 ## Architecture
 
-### Two modes, one shell
+### Three modes, one shell
 
-`HomeShell` owns the Listen/Train switch, the bottom navigation and the shared
-mini player. Search and Browse keep their existing routes and player. The Train
-tab uses Workout, Routines, History and Progress. The selected mode is stored in
-the same local settings record as the training preferences. Pushing the full
-player works from either mode.
+`HomeShell` owns the Listen/Train/Eat switch, the bottom navigation and the
+shared mini player. Search and Browse keep their existing routes and player. The
+Train tab uses Workout, Routines, History and Progress. The Eat tab uses Diary,
+Trends and Settings. The selected mode is stored in the same local settings
+record as the training preferences. Pushing the full player works from any mode.
 
 The music code in `lib/data/` and `lib/playback/` is unchanged in ownership:
 `AltariaAudioHandler` is still the only player and the only `AudioService`.
@@ -183,6 +198,20 @@ Pure calculators and record detection are in `lib/training/calculators.dart`:
 kg/lb conversion, Epley 1RM, plate combinations, warm-up percentages, volume and
 PRs. The UI reads them through `TrainingStore`, which also persists the last mode
 and refreshes History and Progress after writes.
+
+### Local food diary
+
+Food entries live in `altaria_eat.db` behind `EatRepository` and `EatStore`. The
+schema keeps the meal name, time, meal group, calories and macros; day totals are
+computed from the entries, not stored twice. The goal and AI model are in the eat
+settings row. The AI key is a separate row and `exportJson` leaves it out, so a
+shared backup cannot leak it.
+
+`EatDiaryScreen` owns the selected day and writes through `EatStore`.
+`FoodAiClient` is the only network call in Eat: it posts the description and
+optional photo to the Gemini `generateContent` endpoint with a JSON response
+schema, then `AiEstimateSheet` shows the numbers for review. A failed or blocked
+estimate never writes an entry.
 
 ### Local music library
 
@@ -222,20 +251,24 @@ permission path in `Info.plist`/`AppDelegate`.
 
 ### Backup
 
-The full JSON backup is `altaria-backup` version 2: a `training` payload with
+The full JSON backup is `altaria-backup` version 3: a `training` payload with
 settings, every exercise (including custom and archived), routines, workouts and
-sets, body metrics and progress photos (base64), plus a `library` payload with
-favorites, playlists and listening history. It is written to a temporary file and
-sent through the system share sheet. CSV export contains finished-workout set
-rows. Restoring replaces training data in one transaction and library data in
-another, then re-seeds any missing catalogue names. Version 1 training backups
-still import and leave the library alone. There is no cloud sync.
+sets, body metrics and progress photos (base64); a `library` payload with
+favorites, playlists and listening history; and an `eat` payload with the food
+entries and goal. It is written to a temporary file and sent through the system
+share sheet. CSV export contains finished-workout set rows. Restoring replaces
+training data in one transaction, library data in another and food data in a
+third, then re-seeds any missing catalogue names. Version 2 backups still import
+and leave the food diary alone; version 1 restores training data only. The AI key
+is never in the file. There is no cloud sync.
 
 ## Deliberate cuts
 
 - No Apple Watch or Wear OS app.
 - No HealthKit or Health Connect integration.
 - No home-screen widgets or Live Activities.
+- No barcode scanner or packaged food database. Meals are manual or estimated
+  from a description or photo.
 - No cloud sync or account. Full JSON/CSV export and restore replace it.
 - No offline or downloaded music. SoundCloud playback still needs a network.
 - No user-token login. Existing music scope is unchanged.
@@ -244,11 +277,16 @@ still import and leave the library alone. There is no cloud sync.
 ## Verified
 
 - `flutter analyze`: no issues.
-- `flutter test`: 70 tests, all passing. They cover the old music behavior,
+- `flutter test`: 87 tests, all passing. They cover the old music behavior,
   calculators, repository persistence/import, set logging, routine editing, the
   mode switch, music-model round-trips, the library repository (favorite merge,
-  playlist order, history dedupe, export/restore), the heart button and the
-  version 2 backup split.
+  playlist order, history dedupe, export/restore), the heart button, the food
+  repository/store, the Gemini request and response parsing, and the version 3
+  backup split.
+- The Gemini request and parsing run against a fake HTTP client. No live key
+  lives in the repository, so a real estimate has not been run here.
+- The Android debug build compiles with the Eat mode; the new screens have not
+  been run on a device in this change.
 - Release APK **1.0.0+1** installed on an Android 15 emulator.
 - Airplane-mode fresh install: created a custom movement and routine, logged
   three sets, saw the rest alert, finished, and found History and a PR. After
@@ -280,7 +318,8 @@ remain in [ADR 0001](docs/adr/0001-dart-api-client.md).
 lib/data/       SoundCloud client and music models
 lib/playback/   queue and the single audio handler
 lib/library/    favorites, local playlists, history, library UI and backup data
-lib/backup/     one-file backup that wraps training and library payloads
+lib/eat/        food diary, calorie totals and the Gemini estimator
+lib/backup/     one-file backup that wraps training, library and eat payloads
 lib/ui/         Listen screens, shell and shared player
 lib/training/   models, calculators, database, repository, store and Train UI
 tool/smoke.dart hits the real API: dart run tool/smoke.dart
