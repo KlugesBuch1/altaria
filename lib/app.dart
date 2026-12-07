@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_scope.dart';
 import 'data/soundcloud_client.dart';
+import 'eat/eat_scope.dart';
+import 'eat/store.dart';
 import 'library/library_scope.dart';
 import 'library/library_store.dart';
 import 'playback/audio_handler.dart';
@@ -17,12 +19,14 @@ class AltariaApp extends StatelessWidget {
     required this.player,
     required this.training,
     required this.library,
+    required this.eat,
   });
 
   final SoundCloudClient api;
   final AltariaAudioHandler player;
   final TrainingStore training;
   final LibraryStore library;
+  final EatStore eat;
 
   @override
   Widget build(BuildContext context) {
@@ -33,11 +37,14 @@ class AltariaApp extends StatelessWidget {
         player: player,
         child: TrainingScope(
           store: training,
-          child: MaterialApp(
-            title: 'altaria',
-            debugShowCheckedModeBanner: false,
-            theme: buildAltariaTheme(),
-            home: const HomeShell(),
+          child: EatScope(
+            store: eat,
+            child: MaterialApp(
+              title: 'altaria',
+              debugShowCheckedModeBanner: false,
+              theme: buildAltariaTheme(),
+              home: const HomeShell(),
+            ),
           ),
         ),
       ),

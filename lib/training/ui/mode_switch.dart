@@ -35,6 +35,11 @@ class AltariaModeSwitch extends StatelessWidget {
             selected: mode == AppMode.train,
             onTap: () => onChanged(AppMode.train),
           ),
+          _ModeButton(
+            label: 'Eat',
+            selected: mode == AppMode.eat,
+            onTap: () => onChanged(AppMode.eat),
+          ),
         ],
       ),
     );

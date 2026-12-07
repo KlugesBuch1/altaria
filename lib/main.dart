@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'data/soundcloud_client.dart';
+import 'eat/database.dart';
+import 'eat/repository.dart';
+import 'eat/store.dart';
 import 'library/library_database.dart';
 import 'library/library_repository.dart';
 import 'library/library_store.dart';
@@ -33,6 +36,9 @@ Future<void> main() async {
     repository: LibraryRepository(libraryDatabase),
   );
 
+  final eatDatabase = await EatDatabase.open();
+  final eat = await EatStore.load(repository: EatRepository(eatDatabase));
+
   final api = SoundCloudClient();
   final player = await AudioService.init(
     builder: () => AltariaAudioHandler(api: api),
@@ -52,6 +58,12 @@ Future<void> main() async {
     unawaited(library.recordPlay(track));
   };
   runApp(
-    AltariaApp(api: api, player: player, training: training, library: library),
+    AltariaApp(
+      api: api,
+      player: player,
+      training: training,
+      library: library,
+      eat: eat,
+    ),
   );
 }

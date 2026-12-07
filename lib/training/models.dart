@@ -4,10 +4,15 @@ import 'dart:typed_data';
 
 enum AppMode {
   listen,
-  train;
+  train,
+  eat;
 
-  static AppMode parse(Object? value) =>
-      value == train.storage ? train : listen;
+  static AppMode parse(Object? value) {
+    for (final mode in values) {
+      if (mode.storage == value) return mode;
+    }
+    return listen;
+  }
 
   String get storage => name;
 }
