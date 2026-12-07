@@ -161,6 +161,38 @@ void main() {
     );
   });
 
+  test('shows the api message for a rejected key', () async {
+    final client = FoodAiClient(
+      httpClient: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'error': {
+              'code': 400,
+              'message': 'API key not valid. Please pass a valid API key.',
+            },
+          }),
+          400,
+        ),
+      ),
+      baseUrl: 'https://ai.test/v1beta/models',
+    );
+
+    await expectLater(
+      client.estimate(
+        apiKey: 'not-a-key',
+        model: 'gemini-2.5-flash',
+        description: 'Oats',
+      ),
+      throwsA(
+        isA<FoodAiException>().having(
+          (error) => error.message,
+          'message',
+          'API key not valid. Please pass a valid API key.',
+        ),
+      ),
+    );
+  });
+
   test('maps auth, quota and server failures to readable messages', () async {
     Future<FoodAiException> errorFor(int status) async {
       final client = FoodAiClient(

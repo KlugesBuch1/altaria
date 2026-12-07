@@ -121,7 +121,7 @@ class FoodAiClient {
       throw const FoodAiException('Could not reach the AI service.');
     }
     if (response.statusCode != 200) {
-      throw FoodAiException(_statusMessage(response.statusCode));
+      throw FoodAiException(_statusMessage(response.statusCode, response.body));
     }
     return _parse(response.body);
   }
@@ -271,9 +271,11 @@ double? _number(Object? value) {
 bool _badMacro(double? value) =>
     value == null || !value.isFinite || value < 0 || value > maxFoodMacroGrams;
 
-String _statusMessage(int status) {
+String _statusMessage(int status, String body) {
   if (status == 400) {
-    return 'The AI request was rejected. Check the model name in Eat settings.';
+    return _apiErrorMessage(body) ??
+        'The AI request was rejected. Check the key and model name in Eat '
+            'settings.';
   }
   if (status == 401 || status == 403) {
     return 'The Gemini API key was rejected. Check it in Eat settings.';
@@ -287,4 +289,22 @@ String _statusMessage(int status) {
   }
   if (status >= 500) return 'The AI service is unavailable right now.';
   return 'The estimate failed (HTTP $status).';
+}
+
+String? _apiErrorMessage(String body) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(body);
+  } on FormatException {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  final error = decoded['error'];
+  if (error is! Map) return null;
+  final message = error['message'];
+  if (message is! String) return null;
+  final text = message.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.isEmpty) return null;
+  if (text.length <= 240) return text;
+  return '${text.substring(0, 240)}…';
 }
