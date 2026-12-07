@@ -69,9 +69,9 @@ class _ModeButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(7),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 58),
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 52),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(
               label,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(

@@ -277,12 +277,12 @@ is never in the file. There is no cloud sync.
 ## Verified
 
 - `flutter analyze`: no issues.
-- `flutter test`: 87 tests, all passing. They cover the old music behavior,
+- `flutter test`: 88 tests, all passing. They cover the old music behavior,
   calculators, repository persistence/import, set logging, routine editing, the
-  mode switch, music-model round-trips, the library repository (favorite merge,
-  playlist order, history dedupe, export/restore), the heart button, the food
-  repository/store, the Gemini request and response parsing, and the version 3
-  backup split.
+  mode switch and its narrow-header layout, music-model round-trips, the library
+  repository (favorite merge, playlist order, history dedupe, export/restore),
+  the heart button, the food repository/store, the Gemini request and response
+  parsing, and the version 3 backup split.
 - The Gemini request and parsing run against a fake HTTP client. No live key
   lives in the repository, so a real estimate has not been run here.
 - The Android debug build compiles with the Eat mode; the new screens have not

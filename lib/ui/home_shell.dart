@@ -140,8 +140,14 @@ class _HomeShellState extends State<HomeShell> {
               padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
               child: Row(
                 children: [
-                  const Wordmark(),
-                  const Spacer(),
+                  const Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Wordmark(),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
                   AltariaModeSwitch(mode: _mode, onChanged: _setMode),
                 ],
               ),

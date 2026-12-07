@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:altaria/training/models.dart';
 import 'package:altaria/training/ui/mode_switch.dart';
 import 'package:altaria/theme.dart';
+import 'package:altaria/ui/wordmark.dart';
 
 void main() {
   test('parses a stored mode', () {
@@ -48,5 +49,39 @@ void main() {
     await tester.tap(find.text('Listen'));
     await tester.pumpAndSettle();
     expect(mode, AppMode.listen);
+  });
+
+  testWidgets('fits next to the wordmark on a narrow phone', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAltariaTheme(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Wordmark(),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                AltariaModeSwitch(mode: AppMode.eat, onChanged: (_) {}),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 }
