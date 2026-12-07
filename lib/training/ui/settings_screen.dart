@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../backup/app_backup.dart';
+import '../../eat/eat_scope.dart';
 import '../../library/library_scope.dart';
 import '../../theme.dart';
 import '../models.dart';
@@ -144,11 +145,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _run(() async {
       final store = TrainingScope.of(context);
       final libraryStore = LibraryScope.of(context);
+      final eatStore = EatScope.of(context);
       final training = await store.exportJson();
       final library = await libraryStore.exportJson();
+      final eat = await eatStore.exportJson();
       final content = AppBackup.export(
         trainingJson: training,
         libraryJson: library,
+        eatJson: eat,
       );
       await _shareFile(
         content: content,
@@ -175,9 +179,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context,
       title: 'Restore a backup?',
       message:
-          'Training data, workout history, favorites, playlists and listening '
-          'history in the file replace what is on this device. A version 1 '
-          'backup restores training data only.',
+          'Training data, workout history, food diary, favorites, playlists and '
+          'listening history in the file replace what is on this device. A '
+          'version 1 backup restores training data only, and a version 2 '
+          'backup leaves the food diary alone.',
       confirmLabel: 'Choose file',
       destructive: true,
     );
@@ -193,13 +198,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final parts = AppBackup.split(content);
       final store = TrainingScope.of(context);
       final library = LibraryScope.of(context);
+      final eat = EatScope.of(context);
       await store.importBackup(parts.trainingJson);
       final libraryJson = parts.libraryJson;
       if (libraryJson != null) await library.importLibrary(libraryJson);
+      final eatJson = parts.eatJson;
+      if (eatJson != null) await eat.importJson(eatJson);
       if (!mounted) return;
       _syncFrom(store.settings);
       _toast(
-        libraryJson == null ? 'Training backup restored.' : 'Backup restored.',
+        parts.version < 3
+            ? 'Backup restored. Food diary left as it was.'
+            : 'Backup restored.',
       );
     });
   }
@@ -510,8 +520,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Text(
                   'One JSON file holds your training data, workout history, '
-                  'favorites, playlists and listening history. CSV exports '
-                  'finished workout sets.',
+                  'food diary, favorites, playlists and listening history. '
+                  'CSV exports finished workout sets.',
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: muted, height: 1.4),
                 ),
