@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createApp, rewritePlaylist, playbackOrder, isMediaUrl } from './server.js';
+
+const listen = (server) => new Promise((ok) => server.listen(0, () => ok(`http://localhost:${server.address().port}`)));
+
+// A fake soundcloud.com + api-v2 + CDN in one server.
+async function mockSoundCloud() {
+  const state = { validId: 'a'.repeat(32), discoveries: 0 };
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const send = (status, body, type = 'application/json') => {
+      res.writeHead(status, { 'Content-Type': type });
+      res.end(typeof body === 'string' ? body : JSON.stringify(body));
+    };
+    if (u.pathname === '/') return send(200, `<script src="${base}/assets/app-1.js"></script>`, 'text/html');
+    if (u.pathname === '/assets/app-1.js') { state.discoveries++; return send(200, `x={client_id:"${state.validId}"}`, 'text/javascript'); }
+    if (u.pathname === '/cdn/list.m3u8') return send(200, '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nseg1.m4s\n', 'application/vnd.apple.mpegurl');
+    if (u.pathname === '/cdn/seg1.m4s') return send(206, 'AUDIO', 'audio/mp4');
+    if (u.searchParams.get('client_id') !== state.validId) return send(401, { error: 'bad id' });
+    if (u.pathname === '/search/tracks') return send(200, { collection: [{ id: 1, title: u.searchParams.get('q') }] });
+    if (u.pathname === '/tracks/1') return send(200, { id: 1, media: { transcodings: [
+      { url: `${base}/t/hls`, preset: 'aac_160k', format: { protocol: 'hls' } },
+      { url: `${base}/t/gone`, format: { protocol: 'progressive' } },
+    ] } });
+    if (u.pathname === '/tracks/2') return send(200, { id: 2, media: { transcodings: [] } });
+    if (u.pathname === '/t/gone') return send(404, {});
+    if (u.pathname === '/t/hls') return send(200, { url: `${base}/cdn/list.m3u8` });
+    send(404, {});
+  });
+  const base = await listen(server);
+  return { server, base, state };
+}
+
+test('api passthrough discovers a client id and retries once after a 401', async (t) => {
+  const sc = await mockSoundCloud();
+  const app = createApp({ api: sc.base, player: sc.base + '/', assetPrefix: sc.base + '/assets/', extraMediaHost: new URL(sc.base).host });
+  const base = await listen(app);
+  t.after(() => { app.close(); sc.server.close(); });
+
+  let r = await fetch(`${base}/api/v2/search/tracks?q=loveless`);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).collection[0].title, 'loveless');
+  assert.equal(sc.state.discoveries, 1);
+
+  sc.state.validId = 'b'.repeat(32); // SoundCloud rotated the id
+  r = await fetch(`${base}/api/v2/search/tracks?q=again`);
+  assert.equal(r.status, 200);
+  assert.equal(sc.state.discoveries, 2);
+
+  // Stream: progressive 404s, falls through to HLS, which is proxied and rewritten.
+  r = await fetch(`${base}/api/stream/1`);
+  const stream = await r.json();
+  assert.equal(stream.type, 'hls');
+  const list = await (await fetch(base + stream.src)).text();
+  assert.match(list, /URI="\/api\/media\?u=/);
+  const seg = list.split('\n').find((l) => l.startsWith('/api/media') && l.includes('seg1'));
+  r = await fetch(base + seg);
+  assert.equal(r.status, 206);
+  assert.equal(await r.text(), 'AUDIO');
+
+  r = await fetch(`${base}/api/stream/2`);
+  assert.equal(r.status, 422);
+
+  r = await fetch(`${base}/api/media?u=${encodeURIComponent('https://evil.example/x')}`);
+  assert.equal(r.status, 400);
+
+  r = await fetch(`${base}/../server.js`);
+  assert.match(await r.text(), /<!doctype html>/i); // traversal never leaves public/
+});
+
+test('helpers', () => {
+  assert.equal(rewritePlaylist('#EXTM3U\na.ts', 'https://x.sndcdn.com/p/l.m3u8'),
+    '#EXTM3U\n/api/media?u=' + encodeURIComponent('https://x.sndcdn.com/p/a.ts'));
+  assert.ok(isMediaUrl('https://cf-hls-media.sndcdn.com/a'));
+  assert.ok(isMediaUrl('https://playback.media-streaming.soundcloud.cloud/a'));
+  assert.ok(!isMediaUrl('https://sndcdn.com.evil.io/a'));
+  assert.ok(!isMediaUrl('http://cf-hls-media.sndcdn.com/a'));
+  const order = playbackOrder({ media: { transcodings: [
+    { url: 'p', snipped: true, format: { protocol: 'progressive' } },
+    { url: 'h', preset: 'aac_96k', format: { protocol: 'hls' } },
+    { url: 'e', format: { protocol: 'ctr-encrypted-hls' } },
+  ] } });
+  assert.deepEqual(order.map((t) => t.url), ['h']);
+});

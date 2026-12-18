@@ -1,0 +1,13 @@
+{
+  "name": "altaria-web",
+  "version": "2.0.0",
+  "description": "Ad-free SoundCloud player as an installable web app.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}
