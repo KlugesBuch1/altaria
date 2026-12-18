@@ -17,6 +17,28 @@ npm start          # http://localhost:3000, PORT=8080 npm start to change
 npm test
 ```
 
+## Self-hosting
+
+One Node process, no database, no build step. With Docker:
+
+```sh
+docker build -t altaria .
+docker run -d --name altaria --restart unless-stopped -p 3000:3000 altaria
+```
+
+Or without Docker: `PORT=3000 npm start` under systemd or pm2.
+
+Phones only install the PWA over HTTPS (or on `localhost`). The simplest ways:
+
+- **Tailscale:** `tailscale serve 3000` gives a private HTTPS address on your
+  own devices, with no open ports.
+- **Caddy with a domain:** `altaria.example.com { reverse_proxy localhost:3000 }`
+  gets the certificate for you.
+
+There is no login. Anyone who can reach the URL can stream through your server,
+so keep it private (LAN, Tailscale) or add basic auth in the reverse proxy.
+The stream relay only forwards to SoundCloud's own hosts.
+
 ## Why there is a server
 
 SoundCloud's `api-v2` does not allow calls from other websites, and the client
@@ -29,9 +51,6 @@ the app:
   then AAC HLS) and resolves it just before playback.
 - `/api/hls` and `/api/media` relay HLS playlists and segments, only from
   SoundCloud's own CDN hosts.
-
-To use it on a phone, host it somewhere with HTTPS (any Node host works); a
-service worker and install prompt need HTTPS outside `localhost`.
 
 ## Data
 
