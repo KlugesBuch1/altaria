@@ -756,11 +756,16 @@ function paintPlayer(loading) {
   if (!track) return;
   all('[data-bind=art]').forEach((el) => {
     const cover = art(track, el.dataset.size ?? 't120x120');
-    el.style.visibility = cover ? '' : 'hidden';
-    if (cover && el.src !== cover) el.src = cover;
+    if (!cover) el.removeAttribute('src'); // an empty box, not a broken-image icon
+    else if (el.src !== cover) el.src = cover;
   });
   all('[data-bind=title]').forEach((el) => { el.textContent = track.title; });
-  all('[data-bind=artist]').forEach((el) => { el.textContent = loading ? 'Loading…' : artist(track); });
+  all('[data-bind=artist]').forEach((el) => {
+    el.textContent = loading ? 'Loading…' : artist(track);
+    if (el.tagName === 'A') el.href = track.user?.id ? `#/user/${track.user.id}` : '#';
+  });
+  const cover = art(track);
+  $('#np').style.setProperty('--cover', cover ? `url(${JSON.stringify(cover)})` : 'none');
   all('[data-act=play]').forEach((b) => { setIcon(b, audio.paused ? 'play' : 'pause'); b.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); });
   all('[data-act=prev]').forEach((b) => { b.disabled = index === 0 && audio.currentTime <= 3; });
   all('[data-act=next]').forEach((b) => { b.disabled = index + 1 >= queue.length && repeat !== 'all'; });
@@ -853,7 +858,26 @@ function paintQueue() {
 }
 const toggleQueue = () => { $('#queue').hidden = !$('#queue').hidden; paintQueue(); };
 
+// Full-screen view. It takes a history entry so the phone's back gesture closes it.
+function openNowPlaying() {
+  if (!current() || !$('#np').hidden) return;
+  $('#np').hidden = false;
+  document.body.classList.add('np-shown');
+  history.pushState({ np: true }, '');
+  $('#np [data-act=collapse]').focus();
+}
+function hideNowPlaying() {
+  $('#np').hidden = true;
+  document.body.classList.remove('np-shown');
+}
+addEventListener('popstate', hideNowPlaying);
+addEventListener('hashchange', hideNowPlaying);
+const closeNowPlaying = () => { if (history.state?.np) history.back(); else hideNowPlaying(); };
+
 const ACTIONS = {
+  expand: openNowPlaying,
+  collapse: closeNowPlaying,
+  menu: () => { if (current()) trackMenu(current()); },
   play: toggle,
   next,
   prev: previous,
@@ -880,6 +904,7 @@ if ('mediaSession' in navigator) {
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, dialog') || e.metaKey || e.ctrlKey) return;
   if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  if (e.key === 'Escape' && !$('#np').hidden) closeNowPlaying();
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

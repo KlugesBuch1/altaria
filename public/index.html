@@ -29,11 +29,13 @@
 
   <footer id="player" class="player" hidden>
     <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-    <img class="art" data-bind="art" alt="">
-    <div class="meta">
-      <div class="title" data-bind="title"></div>
-      <div class="sub" data-bind="artist"></div>
-    </div>
+    <button class="np-open" data-act="expand" aria-label="Open now playing">
+      <img class="art" data-bind="art" alt="">
+      <span class="meta">
+        <span class="title" data-bind="title"></span>
+        <span class="sub" data-bind="artist"></span>
+      </span>
+    </button>
     <span class="time" data-bind="time">0:00 / 0:00</span>
     <button class="icon wide-only" data-act="shuffle" data-icon="shuffle" aria-label="Shuffle"></button>
     <button class="icon fav wide-only" data-act="fav" aria-label="Favorite"></button>
@@ -43,6 +45,34 @@
     <button class="icon wide-only" data-act="repeat" data-icon="repeat" aria-label="Repeat off"></button>
     <button class="icon" data-act="queue" data-icon="queue" aria-label="Show queue"></button>
   </footer>
+
+  <section id="np" class="np" hidden aria-label="Now playing">
+    <div class="np-inner">
+      <header>
+        <button class="icon" data-act="collapse" data-icon="down" aria-label="Close now playing"></button>
+        <span class="sub">Now playing</span>
+        <button class="icon" data-act="menu" data-icon="more" aria-label="More for this track"></button>
+      </header>
+      <img class="np-art" data-bind="art" data-size="t500x500" alt="">
+      <div class="np-meta">
+        <div class="title" data-bind="title"></div>
+        <a class="sub" data-bind="artist"></a>
+      </div>
+      <input class="seek np-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <div class="np-times sub"><span data-bind="elapsed">0:00</span><span data-bind="duration">0:00</span></div>
+      <div class="np-controls">
+        <button class="icon" data-act="shuffle" data-icon="shuffle" aria-label="Shuffle"></button>
+        <button class="icon big" data-act="prev" data-icon="prev" aria-label="Previous"></button>
+        <button class="icon play huge" data-act="play" data-icon="play" aria-label="Play"></button>
+        <button class="icon big" data-act="next" data-icon="next" aria-label="Next"></button>
+        <button class="icon" data-act="repeat" data-icon="repeat" aria-label="Repeat off"></button>
+      </div>
+      <div class="np-extra">
+        <button class="icon fav" data-act="fav" aria-label="Favorite"></button>
+        <button class="icon" data-act="queue" data-icon="queue" aria-label="Show queue"></button>
+      </div>
+    </div>
+  </section>
 
   <dialog id="dialog"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
