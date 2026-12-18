@@ -353,7 +353,7 @@ async function paged(path, render, container, parse = (x) => x) {
   return more;
 }
 
-async function searchView(params) {
+async function searchView(params, main) {
   const q = params.get('q') ?? '';
   const kind = params.get('kind') ?? 'tracks';
   const suggest = h('datalist', { id: 'suggest' });
@@ -409,7 +409,7 @@ async function searchView(params) {
   main.append(more);
 }
 
-async function browseView(params) {
+async function browseView(params, main) {
   const kind = params.get('kind') ?? 'trending';
   const genre = params.get('genre') ?? 'all-music';
   const go = (k, g) => { location.hash = `#/browse?kind=${k}&genre=${g}`; };
@@ -427,7 +427,7 @@ async function browseView(params) {
   } catch (e) { main.lastChild.replaceWith(errorBox(e, route)); }
 }
 
-async function playlistView(id) {
+async function playlistView(id, main) {
   main.replaceChildren(spinner());
   try {
     const p = await api(`/playlists/${id}`);
@@ -444,7 +444,7 @@ async function playlistView(id) {
   } catch (e) { main.replaceChildren(errorBox(e, route)); }
 }
 
-async function userView(id, params) {
+async function userView(id, params, main) {
   const tab = params.get('tab') ?? 'tracks';
   main.replaceChildren(spinner());
   try {
@@ -479,7 +479,7 @@ async function userView(id, params) {
   } catch (e) { main.replaceChildren(errorBox(e, route)); }
 }
 
-function libraryView(params) {
+function libraryView(params, main) {
   const tab = params.get('tab') ?? 'favorites';
   const tabs = h('div', { class: 'tabs' }, [['favorites', 'Favorites'], ['playlists', 'Playlists'], ['history', 'History']].map(([k, label]) =>
     h('a', { href: `#/library?tab=${k}`, class: k === tab ? 'on' : '' }, label)));
@@ -514,7 +514,7 @@ function libraryView(params) {
   }
 }
 
-function localPlaylistView(id) {
+function localPlaylistView(id, main) {
   const pl = lib.playlists.find((p) => p.id === id);
   if (!pl) return main.replaceChildren(h('div', { class: 'empty' }, 'That playlist no longer exists.'));
   const remove = (t) => h('button', { class: 'icon', 'aria-label': 'Remove from playlist', onclick: () => {
@@ -678,12 +678,16 @@ async function route() {
   document.querySelectorAll('.nav [data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   main.scrollTo?.(0, 0);
   window.scrollTo(0, 0);
-  if (name === 'browse') return browseView(params);
-  if (name === 'library') return libraryView(params);
-  if (name === 'playlist') return playlistView(id);
-  if (name === 'user') return userView(id, params);
-  if (name === 'local') return localPlaylistView(id);
-  return searchView(params);
+  // Each render gets its own container, so a slow render that finishes after the
+  // user moved on writes into a detached element instead of the current page.
+  const view = h('div', { class: 'view' });
+  main.replaceChildren(view);
+  if (name === 'browse') return browseView(params, view);
+  if (name === 'library') return libraryView(params, view);
+  if (name === 'playlist') return playlistView(id, view);
+  if (name === 'user') return userView(id, params, view);
+  if (name === 'local') return localPlaylistView(id, view);
+  return searchView(params, view);
 }
 addEventListener('hashchange', route);
 
