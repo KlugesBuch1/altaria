@@ -471,10 +471,12 @@ function libraryView(params) {
     main.append(h('div', { class: 'toolbar' },
       h('span', { class: 'sub' }, `${tracks.length} tracks`),
       tracks.length > 0 && h('button', { class: 'btn', onclick: () => play(tracks, 0) }, 'Play'),
-      h('button', { class: 'btn ghost', onclick: importDialog }, 'Import likes')));
+      h('button', { class: 'btn ghost', onclick: importDialog }, 'Import from SoundCloud')));
     main.append(tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'Tap ♡ on any track, or import the public likes of a SoundCloud profile.'));
   } else if (tab === 'playlists') {
-    main.append(h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: async () => { const pl = await newPlaylist(); if (pl) location.hash = `#/local/${pl.id}`; } }, 'New playlist')));
+    main.append(h('div', { class: 'toolbar' },
+      h('button', { class: 'btn', onclick: async () => { const pl = await newPlaylist(); if (pl) location.hash = `#/local/${pl.id}`; } }, 'New playlist'),
+      h('button', { class: 'btn ghost', onclick: importDialog }, 'Import from SoundCloud')));
     main.append(lib.playlists.length
       ? h('ol', { class: 'list' }, lib.playlists.map((pl) => cardRow(pl.tracks[0] && art(pl.tracks[0], 't120x120'), pl.name, `${pl.tracks.length} tracks`, `#/local/${pl.id}`)))
       : h('div', { class: 'empty' }, 'No playlists yet.'));
@@ -558,43 +560,89 @@ async function resolveProfile(text) {
   return user;
 }
 
+async function readAll(path, cap, onPage) {
+  const items = [];
+  while (path && items.length < cap) {
+    const page = await api(path);
+    items.push(...(page.collection ?? []));
+    onPage?.(items.length);
+    path = page.next_href ? nextPath(page.next_href) : null;
+  }
+  return items.slice(0, cap);
+}
+
+// Imports from a public profile: likes into favorites, playlists into local playlists.
+// Playlists are keyed by their SoundCloud id, so importing again updates instead of duplicating.
+async function importProfile(text, { likes, playlists, likedPlaylists }, say) {
+  say('Finding profile…');
+  const user = await resolveProfile(text);
+  const result = { user, liked: 0, added: 0, lists: 0 };
+
+  let likeItems = [];
+  if (likes || likedPlaylists) {
+    likeItems = await readAll(`/users/${user.id}/likes?limit=200`, 2000, (n) => say(`Reading ${user.username}'s likes… ${n}`));
+  }
+  if (likes) {
+    for (const t of likeItems.map((x) => x.track).filter(Boolean)) {
+      result.liked++;
+      const existing = lib.favorites.find((f) => f.track.id === t.id);
+      if (existing) existing.imported = true;
+      else { lib.favorites.push({ track: slim(t), local: false, imported: true }); result.added++; }
+    }
+    lib.save('favorites');
+  }
+
+  const sources = [];
+  if (playlists) sources.push(...await readAll(`/users/${user.id}/playlists?limit=50`, 100, (n) => say(`Reading ${user.username}'s playlists… ${n}`)));
+  if (likedPlaylists) sources.push(...likeItems.map((x) => x.playlist).filter(Boolean));
+  const seen = new Set();
+  for (const [i, summary] of sources.entries()) {
+    if (seen.has(summary.id)) continue;
+    seen.add(summary.id);
+    say(`Importing playlists… ${i + 1} of ${sources.length}`);
+    try {
+      const full = await api(`/playlists/${summary.id}`);
+      const tracks = (await hydrate(full.tracks ?? [])).map(slim);
+      const id = `sc-${full.id}`;
+      const existing = lib.playlists.find((p) => p.id === id);
+      const name = full.user?.id === user.id ? full.title : `${full.title} · ${artist(full)}`;
+      if (existing) Object.assign(existing, { name, tracks });
+      else lib.playlists.push({ id, name, source: full.id, tracks });
+      result.lists++;
+    } catch { /* private or removed playlists are skipped */ }
+  }
+  if (sources.length) lib.save('playlists');
+  return result;
+}
+
 function importDialog() {
   dialog((close) => {
     const input = h('input', { class: 'input', required: true, placeholder: 'soundcloud.com/name or username', 'aria-label': 'SoundCloud profile' });
-    const status = h('p', { class: 'sub', role: 'status' }, 'Only public likes can be read. Nothing is written to SoundCloud.');
+    const box = (label, checked) => {
+      const c = h('input', { type: 'checkbox', checked });
+      return [c, h('label', { class: 'check' }, c, label)];
+    };
+    const [likes, likesRow] = box('Likes → favorites', true);
+    const [playlists, playlistsRow] = box('Their playlists and albums', true);
+    const [liked, likedRow] = box('Playlists they liked', true);
+    const status = h('p', { class: 'sub', role: 'status' }, 'Only public likes and playlists can be read. Nothing is written to SoundCloud.');
     const go = h('button', { class: 'btn' }, 'Import');
-    const form = h('form', { onsubmit: async (e) => {
+    return h('form', { onsubmit: async (e) => {
       e.preventDefault();
+      if (!likes.checked && !playlists.checked && !liked.checked) { status.textContent = 'Pick something to import.'; return; }
       go.disabled = true;
       try {
-        status.textContent = 'Finding profile…';
-        const user = await resolveProfile(input.value);
-        const liked = [];
-        let path = `/users/${user.id}/likes?limit=200`;
-        while (path && liked.length < 2000) {
-          const page = await api(path);
-          for (const item of page.collection ?? []) if (item.track) liked.push(item.track);
-          status.textContent = `Reading ${user.username}'s likes… ${liked.length}`;
-          path = page.next_href ? nextPath(page.next_href) : null;
-        }
-        let added = 0;
-        for (const t of liked) {
-          const existing = lib.favorites.find((f) => f.track.id === t.id);
-          if (existing) existing.imported = true;
-          else { lib.favorites.push({ track: slim(t), local: false, imported: true }); added++; }
-        }
-        lib.save('favorites');
+        const r = await importProfile(input.value, { likes: likes.checked, playlists: playlists.checked, likedPlaylists: liked.checked }, (t) => { status.textContent = t; });
         close();
-        toast(`Imported ${liked.length} likes from ${user.username} (${added} new)`);
+        const parts = [likes.checked && `${r.liked} likes (${r.added} new)`, (playlists.checked || liked.checked) && `${r.lists} playlists`].filter(Boolean);
+        toast(`Imported ${parts.join(' and ')} from ${r.user.username}`);
         route();
       } catch (err) {
         status.textContent = err.message;
         go.disabled = false;
       }
-    } }, h('h2', {}, 'Import likes'), input, status,
+    } }, h('h2', {}, 'Import from SoundCloud'), input, likesRow, playlistsRow, likedRow, status,
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'Cancel'), go));
-    setTimeout(() => input.focus());
-    return form;
   });
 }
 
