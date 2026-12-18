@@ -214,6 +214,29 @@ function favButton(track) {
   return b;
 }
 
+function moreButton(track) {
+  const b = h('button', { class: 'icon', 'aria-label': `More for ${track.title}`, onclick: () => trackMenu(track) });
+  setIcon(b, 'more');
+  return b;
+}
+
+function trackMenu(track) {
+  const ok = playable(track);
+  dialog((close) => {
+    const item = (label, fn, disabled) => h('li', {}, h('button', { class: 'btn ghost wide', disabled, onclick: () => { close(); fn(); } }, label));
+    return h('div', {},
+      h('h2', {}, track.title),
+      h('p', { class: 'sub' }, artist(track)),
+      h('ul', { class: 'picker' },
+        item('Play next', () => enqueue(track, true), !ok),
+        item('Add to queue', () => enqueue(track, false), !ok),
+        item('Add to playlist', () => addToPlaylist(track)),
+        track.user?.id && item(`Go to ${artist(track)}`, () => { location.hash = `#/user/${track.user.id}`; }),
+        track.permalink_url && h('li', {}, h('a', { class: 'btn ghost wide', href: track.permalink_url, target: '_blank', rel: 'noopener', onclick: close }, 'Open on SoundCloud'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Close')));
+  });
+}
+
 function trackRow(track, list, index, extra) {
   const ok = playable(track);
   return h('li', { class: 'row' + (ok ? '' : ' disabled') },
@@ -224,7 +247,7 @@ function trackRow(track, list, index, extra) {
         h('div', { class: 'sub' }, artist(track), track.policy === 'SNIP' ? ' · preview' : '', ok ? '' : ' · not playable')),
       h('span', { class: 'time' }, fmt(track.duration))),
     favButton(track),
-    h('button', { class: 'icon', 'aria-label': 'Add to playlist', onclick: () => addToPlaylist(track) }, '+'),
+    moreButton(track),
     extra);
 }
 const trackList = (tracks, extra) => h('ol', { class: 'list' }, tracks.map((t, i) => trackRow(t, tracks, i, extra?.(t, i))));
@@ -758,11 +781,74 @@ function paintPlayer(loading) {
   }
 }
 
+function enqueue(track, nextUp) {
+  if (!queue.length) return play([track], 0);
+  queue.splice(nextUp ? index + 1 : queue.length, 0, track);
+  if (original) {
+    const at = original.findIndex((t) => t.id === current().id);
+    original.splice(nextUp ? at + 1 : original.length, 0, track);
+  }
+  saveQueue();
+  paintPlayer();
+  toast(nextUp ? `Playing “${track.title}” next` : `Added “${track.title}” to the queue`);
+}
+
+function moveInQueue(from, to) {
+  if (to < 0 || to >= queue.length || to === from) return;
+  ({ list: queue, playing: index } = move(queue, from, to, index));
+  saveQueue();
+  paintPlayer();
+  $('#queue-list').children[to]?.querySelector('.drag')?.focus();
+}
+
+function removeFromQueue(i) {
+  const [gone] = queue.splice(i, 1);
+  if (i < index) index--;
+  if (original) original = original.filter((t) => t.id !== gone.id);
+  saveQueue();
+  paintPlayer();
+}
+
+// Pointer drag works for mouse and touch; arrow keys on the handle do the same.
+function dragHandle(i) {
+  const handle = h('button', { class: 'icon drag', 'aria-label': 'Move (arrow keys)', title: 'Drag to reorder' });
+  setIcon(handle, 'drag');
+  handle.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); moveInQueue(i, i + (e.key === 'ArrowUp' ? -1 : 1)); }
+  });
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const items = [...$('#queue-list').children];
+    const li = items[i];
+    const startY = e.clientY;
+    let to = i;
+    handle.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    const onMove = (ev) => {
+      li.style.transform = `translateY(${ev.clientY - startY}px)`;
+      to = items.filter((el, j) => { if (j === i) return false; const r = el.getBoundingClientRect(); return r.top + r.height / 2 < ev.clientY; }).length;
+    };
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove);
+      li.classList.remove('dragging');
+      li.style.transform = '';
+      if (to !== i) moveInQueue(i, to);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp, { once: true });
+    handle.addEventListener('pointercancel', onUp, { once: true });
+  });
+  return handle;
+}
+
 function paintQueue() {
   if ($('#queue').hidden) return;
-  $('#queue-list').replaceChildren(...queue.map((t, i) => h('li', { class: i === index ? 'on' : '' },
+  // shortcut: no auto-scroll while dragging, so very long queues need the arrow keys or two drags.
+  $('#queue-list').replaceChildren(...queue.map((t, i) => h('li', { class: 'row' + (i === index ? ' on' : '') },
+    dragHandle(i),
     h('button', { class: 'row-main', onclick: () => { index = i; load(); } },
-      img(art(t, 't120x120')), h('div', { class: 'meta' }, h('div', { class: 'title' }, t.title), h('div', { class: 'sub' }, artist(t)))))));
+      img(art(t, 't120x120')), h('div', { class: 'meta' }, h('div', { class: 'title' }, t.title), h('div', { class: 'sub' }, artist(t)))),
+    i !== index && h('button', { class: 'icon', 'aria-label': `Remove ${t.title} from the queue`, onclick: () => removeFromQueue(i) }, '✕'))));
   $('#queue-list .on')?.scrollIntoView({ block: 'nearest' });
 }
 const toggleQueue = () => { $('#queue').hidden = !$('#queue').hidden; paintQueue(); };

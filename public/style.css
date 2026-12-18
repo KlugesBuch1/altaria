@@ -109,3 +109,7 @@ dialog .actions { justify-content: flex-end; }
 body.locked .nav, body.locked .player, body.locked .queue { display: none !important; }
 body.locked main { margin: 0 auto; }
 .login { max-width: 360px; margin: 12vh auto 0; display: flex; flex-direction: column; gap: 10px; }
+#queue-list .row { border-bottom: 0; }
+#queue-list .drag { cursor: grab; touch-action: none; width: 36px; }
+#queue-list .dragging { position: relative; z-index: 2; background: var(--panel-high); border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / .4); }
+.picker a.btn { justify-content: flex-start; }
