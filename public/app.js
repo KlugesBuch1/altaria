@@ -555,6 +555,36 @@ function importLibraryFile() {
   input.click();
 }
 
+// ---------- settings ----------
+const THEMES = [
+  ['oxblood', 'Oxblood', ['#160A0A', '#5A1414', '#C88C80', '#EADFD3']],
+  ['midnight', 'Midnight', ['#0B0F1A', '#2B3F7A', '#8FB3FF', '#E4E9F5']],
+  ['forest', 'Forest', ['#0C140F', '#2F5B3F', '#9CCB8F', '#E3EBDD']],
+  ['vapor', 'Vapor', ['#120C1A', '#5B2C8A', '#E08FD0', '#EEE3F5']],
+  ['amoled', 'Black', ['#000000', '#FF5500', '#FF7A3D', '#F2F2F2']],
+  ['paper', 'Paper (light)', ['#F6F1EA', '#7A1F1F', '#9E3B2F', '#1F1414']],
+];
+function applyTheme(name) {
+  const theme = THEMES.find(([id]) => id === name) ?? THEMES[0];
+  if (theme[0] === 'oxblood') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme[0];
+  document.querySelector('meta[name=theme-color]').content = theme[2][0];
+}
+applyTheme(store.get('theme', 'oxblood'));
+
+function settingsView(params, main) {
+  const current = store.get('theme', 'oxblood');
+  main.replaceChildren(h('div', { class: 'settings' },
+    h('h1', {}, 'Settings'),
+    h('section', {},
+      h('h2', {}, 'Theme'),
+      h('div', { class: 'themes' }, THEMES.map(([id, label, colors]) =>
+        h('button', { class: 'theme', 'aria-pressed': id === current, style: `background:${colors[0]};color:${colors[3]}`,
+          onclick: () => { store.set('theme', id); applyTheme(id); route(); } },
+          label, h('span', { class: 'swatches' }, colors.map((c) => h('i', { style: `background:${c}` }))))))),
+  ));
+}
+
 // ---------- likes import ----------
 function profileUrl(text) {
   let v = text.trim();
@@ -687,6 +717,7 @@ async function route() {
   if (name === 'playlist') return playlistView(id, view);
   if (name === 'user') return userView(id, params, view);
   if (name === 'local') return localPlaylistView(id, view);
+  if (name === 'settings') return settingsView(params, view);
   return searchView(params, view);
 }
 addEventListener('hashchange', route);
