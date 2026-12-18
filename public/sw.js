@@ -1,7 +1,7 @@
 // Caches the app shell so altaria opens instantly and installs as a PWA.
 // API calls and audio always go to the network.
-const CACHE = 'altaria-v3';
-const SHELL = ['/', '/index.html', '/app.js', '/library.js', '/queue.js', '/style.css', '/manifest.webmanifest',
+const CACHE = 'altaria-v4';
+const SHELL = ['/', '/index.html', '/app.js', '/library.js', '/queue.js', '/sound.js', '/style.css', '/manifest.webmanifest',
   '/fonts/Jost-Bold.ttf', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

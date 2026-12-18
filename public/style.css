@@ -153,3 +153,9 @@ body.np-shown .queue { z-index: 8; bottom: 0; }
 .theme[aria-pressed=true] { border-color: var(--rose); }
 .swatches { display: flex; gap: 6px; }
 .swatches i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgb(128 128 128 / .35); }
+.styles { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.sound-custom { display: flex; flex-direction: column; gap: 4px; max-width: 460px; }
+.slider { display: flex; align-items: center; gap: 12px; padding: 6px 2px; }
+.slider input { flex: 1; accent-color: var(--rose); }
+.slider output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.picker .btn.on { border-color: var(--rose); color: var(--rose); }

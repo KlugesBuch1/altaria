@@ -1,6 +1,7 @@
 // altaria web: SoundCloud search, charts, a local library and one player.
 import { cleanLibrary, mergeLibrary, HISTORY_LIMIT } from './library.js';
 import { shuffleFrom, nextIndex, move } from './queue.js';
+import { STYLES, RATE_MIN, RATE_MAX, resolveSound } from './sound.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -582,7 +583,57 @@ function settingsView(params, main) {
         h('button', { class: 'theme', 'aria-pressed': id === current, style: `background:${colors[0]};color:${colors[3]}`,
           onclick: () => { store.set('theme', id); applyTheme(id); route(); } },
           label, h('span', { class: 'swatches' }, colors.map((c) => h('i', { style: `background:${c}` }))))))),
+    soundSection(),
   ));
+}
+
+function soundSection() {
+  const rate = h('input', { type: 'range', min: RATE_MIN, max: RATE_MAX, step: 0.05, value: sound.rate, 'aria-label': 'Speed' });
+  const rateOut = h('output', { class: 'sub' }, `${sound.rate.toFixed(2)}×`);
+  const keep = h('input', { type: 'checkbox', checked: sound.keepPitch });
+  const verb = h('input', { type: 'checkbox', checked: sound.reverb });
+  const lvl = h('input', { type: 'checkbox', checked: level });
+  const custom = () => {
+    rateOut.textContent = `${Number(rate.value).toFixed(2)}×`;
+    setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked });
+    paintStyles();
+  };
+  rate.addEventListener('input', custom);
+  keep.addEventListener('change', custom);
+  verb.addEventListener('change', custom);
+  lvl.addEventListener('change', () => setLevel(lvl.checked));
+  const styles = h('div', { class: 'styles', role: 'radiogroup', 'aria-label': 'Sound style' });
+  const paintStyles = () => styles.replaceChildren(...[...STYLES, { id: 'custom', label: 'Custom' }].map((st) =>
+    h('button', { class: 'chip' + (st.id === sound.id ? ' on' : ''), role: 'radio', 'aria-checked': st.id === sound.id, onclick: () => {
+      if (st.id === 'custom') { custom(); return; }
+      setSound({ style: st.id });
+      rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb;
+      rateOut.textContent = `${sound.rate.toFixed(2)}×`;
+      paintStyles();
+    } }, st.rate && st.rate !== 1 ? `${st.label} · ${st.rate}×` : st.label)));
+  paintStyles();
+  return h('section', {},
+    h('h2', {}, 'Sound'),
+    h('p', { class: 'sub' }, 'Applies to everything you play. Styles change the speed, and the pitch moves with it like a real nightcore or slowed edit.'),
+    styles,
+    h('div', { class: 'sound-custom' },
+      h('label', { class: 'slider' }, h('span', {}, 'Speed'), rate, rateOut),
+      h('label', { class: 'check' }, keep, 'Keep original pitch'),
+      h('label', { class: 'check' }, verb, 'Reverb'),
+      h('label', { class: 'check' }, lvl, 'Level volume (evens out loud and quiet tracks)')),
+    h('p', { class: 'sub' }, 'Reverb and levelling route the audio through your server and may stop playback on a locked iPhone.'));
+}
+
+function soundMenu() {
+  dialog((close) => h('div', {},
+    h('h2', {}, 'Sound'),
+    h('ul', { class: 'picker' }, STYLES.map((st) => h('li', {}, h('button', {
+      class: 'btn ghost wide' + (st.id === sound.id ? ' on' : ''), 'aria-pressed': st.id === sound.id,
+      onclick: () => { close(); setSound({ style: st.id }); toast(`Sound: ${st.label}`); },
+    }, st.rate !== 1 ? `${st.label} · ${st.rate}×` : st.label)))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn ghost', onclick: () => { close(); location.hash = '#/settings'; } }, 'Custom…'),
+      h('button', { class: 'btn ghost', onclick: close }, 'Close'))));
 }
 
 // ---------- likes import ----------
@@ -802,48 +853,96 @@ function loadHls() {
   return hlsLib;
 }
 
-// Volume levelling runs the audio through Web Audio. Browsers silence cross-origin
-// audio there, so while it is on, direct CDN streams go through our /api/media relay.
+// Volume levelling and reverb run the audio through Web Audio. Browsers silence
+// cross-origin audio there, so while either is on, direct CDN streams go through
+// our /api/media relay. Speed and pitch need none of this: the <audio> element does them.
 let level = store.get('level', false);
+let sound = resolveSound(store.get('sound', null));
 let graph = null;
-function levelGraph() {
+const needsGraph = () => level || sound.reverb;
+
+// Fixed topology; effects are switched by gain values so nothing is rewired mid-song.
+// source → pre ─┬─ compressor → makeup ─┬─ post ─┬─ dry ──────────── out
+//               └────── bypass ─────────┘        └─ convolver → wet ─ out
+function buildGraph() {
   if (graph) return graph;
   const ctx = new AudioContext();
+  const node = (gain) => { const g = ctx.createGain(); g.gain.value = gain; return g; };
   const source = ctx.createMediaElementSource(audio);
+  const pre = node(1), bypass = node(1), makeup = node(0), post = node(1), dry = node(1), wet = node(0);
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -24;
   comp.knee.value = 30;
   comp.ratio.value = 4;
   comp.attack.value = 0.003;
   comp.release.value = 0.25;
-  const makeup = ctx.createGain();
-  makeup.gain.value = 1.4;
-  comp.connect(makeup).connect(ctx.destination);
-  graph = { ctx, source, comp };
+  const verb = ctx.createConvolver();
+  verb.buffer = impulse(ctx, 2.8);
+  source.connect(pre);
+  pre.connect(comp).connect(makeup).connect(post);
+  pre.connect(bypass).connect(post);
+  post.connect(dry).connect(ctx.destination);
+  post.connect(verb).connect(wet).connect(ctx.destination);
+  graph = { ctx, bypass, makeup, dry, wet };
   return graph;
 }
-function wireLevel() {
-  if (!level && !graph) return; // never touched: plain <audio> output
-  const g = levelGraph();
-  g.source.disconnect();
-  g.source.connect(level ? g.comp : g.ctx.destination);
+// A synthetic room: stereo noise with an exponential tail.
+function impulse(ctx, seconds) {
+  const len = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  }
+  return buf;
+}
+function wireGraph() {
+  if (!needsGraph() && !graph) return; // never needed: plain <audio> output
+  const g = buildGraph();
+  const t = g.ctx.currentTime;
+  g.bypass.gain.setTargetAtTime(level ? 0 : 1, t, 0.02);
+  g.makeup.gain.setTargetAtTime(level ? 1.4 : 0, t, 0.02);
+  g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
+  g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
   if (g.ctx.state === 'suspended') g.ctx.resume().catch(() => {});
 }
+function applyRate() {
+  audio.defaultPlaybackRate = sound.rate; // survives the next src change
+  audio.playbackRate = sound.rate;
+  audio.preservesPitch = sound.keepPitch;
+  audio.webkitPreservesPitch = sound.keepPitch; // older Safari
+}
 let direct = false; // the attached stream is a cross-origin CDN URL
+// Effects just turned on while a direct stream plays: reattach it through the relay.
+function effectsChanged() {
+  wireGraph();
+  if (needsGraph() && direct && loadedId === current()?.id) {
+    resumeAt = audio.currentTime;
+    const wasPlaying = !audio.paused;
+    load().then(() => { if (!wasPlaying) audio.pause(); });
+  }
+  paintPlayer();
+}
 function setLevel(on) {
   level = on;
   store.set('level', on);
-  wireLevel();
-  if (on && direct && loadedId === current()?.id) { resumeAt = audio.currentTime; const wasPlaying = !audio.paused; load().then(() => { if (!wasPlaying) audio.pause(); }); }
-  paintPlayer();
+  effectsChanged();
 }
+function setSound(saved) {
+  sound = resolveSound(saved);
+  store.set('sound', saved);
+  applyRate();
+  effectsChanged();
+}
+applyRate();
 
 async function attach({ type, src }) {
   hls?.destroy();
   hls = null;
-  direct = type === 'progressive' && !level;
-  if (type === 'progressive' && level) src = '/api/media?u=' + encodeURIComponent(src);
-  wireLevel();
+  direct = type === 'progressive' && !needsGraph();
+  if (type === 'progressive' && needsGraph()) src = '/api/media?u=' + encodeURIComponent(src);
+  wireGraph();
+  applyRate();
   if (type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) {
     const Hls = await loadHls();
     hls = new Hls();
@@ -987,7 +1086,7 @@ audio.addEventListener('timeupdate', () => {
   checkSleep();
   paintPosition(audio.currentTime * 1000);
   if ('mediaSession' in navigator && isFinite(audio.duration)) {
-    try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch { /* not supported */ }
+    try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate }); } catch { /* not supported */ }
   }
 });
 
@@ -1013,6 +1112,7 @@ function paintPlayer(loading) {
   all('[data-act=next]').forEach((b) => { b.disabled = index + 1 >= queue.length && repeat !== 'all'; });
   const fav = lib.isFav(track.id);
   all('[data-act=fav]').forEach((b) => { setIcon(b, fav ? 'heartFill' : 'heart'); b.classList.toggle('on', fav); b.setAttribute('aria-pressed', fav); });
+  all('[data-act=sound]').forEach((b) => { b.textContent = `Sound: ${sound.label}`; b.classList.toggle('on', sound.id !== 'normal'); });
   all('[data-act=level]').forEach((b) => { b.classList.toggle('on', level); b.setAttribute('aria-pressed', level); });
   all('[data-act=autoplay]').forEach((b) => { b.classList.toggle('on', autoplay); b.setAttribute('aria-pressed', autoplay); b.textContent = autoplay ? 'Autoplay on' : 'Autoplay off'; });
   all('[data-act=shuffle]').forEach((b) => { b.classList.toggle('on', shuffle); b.setAttribute('aria-pressed', shuffle); });
@@ -1129,6 +1229,7 @@ const ACTIONS = {
   autoplay: () => { autoplay = !autoplay; store.set('autoplay', autoplay); paintPlayer(); },
   sleep: sleepMenu,
   level: () => setLevel(!level),
+  sound: soundMenu,
   repeat: cycleRepeat,
   queue: toggleQueue,
   fav: () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } },
