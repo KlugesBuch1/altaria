@@ -4,7 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createApp, rewritePlaylist, playbackOrder, isMediaUrl, parseUsers } from './server.js';
+import { createApp, rewritePlaylist, playbackOrder, isMediaUrl, parseUsers, isSoundCloudLink } from './server.js';
 
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'altaria-'));
 
@@ -21,6 +21,7 @@ async function mockSoundCloud() {
     };
     if (u.pathname === '/') return send(200, `<script src="${base}/assets/app-1.js"></script>`, 'text/html');
     if (u.pathname === '/assets/app-1.js') { state.discoveries++; return send(200, `x={client_id:"${state.validId}"}`, 'text/javascript'); }
+    if (u.pathname === '/short') { res.writeHead(302, { Location: `${base}/mbv/loomer?si=abc` }); return res.end(); }
     if (u.pathname === '/cdn/list.m3u8') return send(200, '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nseg1.m4s\n', 'application/vnd.apple.mpegurl');
     if (u.pathname === '/cdn/seg1.m4s') return send(206, 'AUDIO', 'audio/mp4');
     if (u.searchParams.get('client_id') !== state.validId) return send(401, { error: 'bad id' });
@@ -29,6 +30,7 @@ async function mockSoundCloud() {
       { url: `${base}/t/hls`, preset: 'aac_160k', format: { protocol: 'hls' } },
       { url: `${base}/t/gone`, format: { protocol: 'progressive' } },
     ] } });
+    if (u.pathname === '/resolve') return send(200, { kind: 'track', id: 2, resolved: u.searchParams.get('url') });
     if (u.pathname === '/tracks/2') return send(200, { id: 2, media: { transcodings: [] } });
     if (u.pathname === '/t/gone') return send(404, {});
     if (u.pathname === '/t/hls') return send(200, { url: `${base}/cdn/list.m3u8` });
@@ -40,7 +42,7 @@ async function mockSoundCloud() {
 
 test('api passthrough discovers a client id and retries once after a 401', async (t) => {
   const sc = await mockSoundCloud();
-  const app = createApp({ api: sc.base, player: sc.base + '/', assetPrefix: sc.base + '/assets/', extraMediaHost: new URL(sc.base).host, dataDir: tmpDir() });
+  const app = createApp({ api: sc.base, player: sc.base + '/', assetPrefix: sc.base + '/assets/', testHost: new URL(sc.base).host, dataDir: tmpDir() });
   const base = await listen(app);
   t.after(() => { app.close(); sc.server.close(); });
 
@@ -65,6 +67,12 @@ test('api passthrough discovers a client id and retries once after a 401', async
   assert.equal(r.status, 206);
   assert.equal(await r.text(), 'AUDIO');
 
+  // Links: tracking params dropped. (The real short-link host is on.soundcloud.com.)
+  r = await fetch(`${base}/api/resolve?url=${encodeURIComponent(sc.base + '/mbv/loomer?si=x#t=1')}`);
+  assert.equal((await r.json()).resolved, sc.base + '/mbv/loomer');
+  r = await fetch(`${base}/api/resolve?url=${encodeURIComponent('https://evil.example/x')}`);
+  assert.equal(r.status, 400);
+
   r = await fetch(`${base}/api/stream/2`);
   assert.equal(r.status, 422);
 
@@ -76,6 +84,11 @@ test('api passthrough discovers a client id and retries once after a 401', async
 });
 
 test('helpers', () => {
+  assert.ok(isSoundCloudLink('https://on.soundcloud.com/abc'));
+  assert.ok(isSoundCloudLink('https://m.soundcloud.com/x/y'));
+  assert.ok(!isSoundCloudLink('https://soundcloud.com.evil.io/x'));
+  assert.ok(!isSoundCloudLink('http://soundcloud.com/x'));
+  assert.ok(!isSoundCloudLink('https://api-v2.soundcloud.com/me'));
   assert.equal(rewritePlaylist('#EXTM3U\na.ts', 'https://x.sndcdn.com/p/l.m3u8'),
     '#EXTM3U\n/api/media?u=' + encodeURIComponent('https://x.sndcdn.com/p/a.ts'));
   assert.ok(isMediaUrl('https://cf-hls-media.sndcdn.com/a'));

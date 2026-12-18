@@ -35,6 +35,15 @@ export function isMediaUrl(value, extraHost) {
     /(^|\.)(sndcdn\.com|soundcloud\.cloud|soundcloud\.com)$/.test(u.hostname);
 }
 
+// soundcloud.com, m., www. and on. (the app's short share links). Anything else is refused,
+// so /api/resolve cannot be used to make the server fetch arbitrary URLs.
+export function isSoundCloudLink(value, testHost) {
+  let u;
+  try { u = new URL(value); } catch { return false; }
+  if (testHost && u.host === testHost) return true;
+  return u.protocol === 'https:' && /^((www|m|on)\.)?soundcloud\.com$/.test(u.hostname);
+}
+
 // Points every segment, key and init-map URI of an HLS playlist back through /api/media.
 export function rewritePlaylist(text, baseUrl) {
   const wrap = (ref) => '/api/media?u=' + encodeURIComponent(new URL(ref, baseUrl).href);
@@ -94,7 +103,7 @@ export function createApp({
   api = 'https://api-v2.soundcloud.com',
   player = 'https://soundcloud.com/',
   assetPrefix = 'https://a-v2.sndcdn.com/assets/',
-  extraMediaHost, // tests only
+  testHost, // tests only: treated as a SoundCloud host
   users = new Map(), // empty: no login, one shared library
   dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data'),
 } = {}) {
@@ -232,12 +241,30 @@ export function createApp({
       res.writeHead(r.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(await r.text());
     }
+    if (p === '/api/resolve') {
+      let link = url.searchParams.get('url') ?? '';
+      if (!/^https?:\/\//i.test(link)) link = 'https://' + link;
+      if (!isSoundCloudLink(link, testHost)) return json(res, 400, { error: 'Not a SoundCloud link' });
+      // Short links redirect to the real page; follow them to get a URL api-v2 can resolve.
+      if (new URL(link).hostname === 'on.soundcloud.com') {
+        const r = await get(link);
+        if (!isSoundCloudLink(r.url, testHost)) return json(res, 400, { error: 'That short link does not lead to SoundCloud' });
+        link = r.url;
+      }
+      const clean = new URL(link);
+      clean.search = '';
+      clean.hash = '';
+      if (clean.hostname !== 'soundcloud.com' && !(testHost && clean.host === testHost)) clean.hostname = 'soundcloud.com';
+      const r = await scGet(`${api}/resolve?url=${encodeURIComponent(clean.href)}`);
+      res.writeHead(r.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(await r.text());
+    }
     const stream = p.match(/^\/api\/stream\/(\d+)$/);
     if (stream) { const { status, body } = await resolveStream(stream[1]); return json(res, status, body); }
 
     if (p === '/api/hls' || p === '/api/media') {
       const target = url.searchParams.get('u');
-      if (!isMediaUrl(target, extraMediaHost)) return json(res, 400, { error: 'Not a SoundCloud media URL' });
+      if (!isMediaUrl(target, testHost)) return json(res, 400, { error: 'Not a SoundCloud media URL' });
       const r = await get(target, req.headers.range ? { Range: req.headers.range } : {});
       if (p === '/api/hls') {
         if (!r.ok) return json(res, 502, { error: `CDN returned HTTP ${r.status}` });

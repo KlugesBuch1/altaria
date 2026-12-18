@@ -302,6 +302,32 @@ function addToPlaylist(track) {
       h('button', { class: 'btn', onclick: async () => { close(); const pl = await newPlaylist(); if (pl) add(pl); } }, 'New playlist'))));
 }
 
+// ---------- SoundCloud links ----------
+const LINK = /(?:https?:\/\/)?(?:(?:www|m|on)\.)?soundcloud\.com\/[^\s]+/i;
+
+// Opens a pasted or shared link: tracks play, playlists and profiles open.
+async function openLink(text) {
+  const link = text.match(LINK)?.[0];
+  if (!link) return false;
+  toast('Opening link…');
+  try {
+    const r = await fetch('/api/resolve?url=' + encodeURIComponent(link));
+    if (r.status === 401) { showLogin(); return true; }
+    const item = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'SoundCloud could not find that link' : item.error ?? `HTTP ${r.status}`);
+    if (item.kind === 'track') {
+      if (!playable(item)) throw new Error('This track cannot be played');
+      play([item], 0);
+      toast(`Playing “${item.title}”`);
+    } else if (item.kind === 'playlist' || item.kind === 'system-playlist') location.hash = `#/playlist/${item.id}`;
+    else if (item.kind === 'user') location.hash = `#/user/${item.id}`;
+    else throw new Error('altaria cannot open that kind of link');
+  } catch (e) {
+    toast(e.message);
+  }
+  return true;
+}
+
 // ---------- views ----------
 const GENRES = ['all-music', 'electronic', 'house', 'techno', 'deephouse', 'drumbass', 'dubstep', 'ambient',
   'hiphoprap', 'rbsoul', 'pop', 'rock', 'alternativerock', 'indie', 'metal', 'jazzblues', 'classical', 'folksingersongwriter'];
@@ -330,8 +356,13 @@ async function paged(path, render, container, parse = (x) => x) {
 async function searchView(params) {
   const q = params.get('q') ?? '';
   const kind = params.get('kind') ?? 'tracks';
-  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Tracks, artists, playlists', 'aria-label': 'Search' });
-  const form = h('form', { class: 'search', onsubmit: (e) => { e.preventDefault(); const v = input.value.trim(); if (v) location.hash = `#/search?q=${encodeURIComponent(v)}&kind=${kind}`; } }, input);
+  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search, or paste a SoundCloud link', 'aria-label': 'Search' });
+  const form = h('form', { class: 'search', onsubmit: async (e) => {
+    e.preventDefault();
+    const v = input.value.trim();
+    if (!v || await openLink(v)) return;
+    location.hash = `#/search?q=${encodeURIComponent(v)}&kind=${kind}`;
+  } }, input);
   const tabs = h('div', { class: 'tabs', role: 'tablist' }, ['tracks', 'playlists', 'users'].map((k) =>
     h('a', { href: `#/search?q=${encodeURIComponent(q)}&kind=${k}`, class: k === kind ? 'on' : '', role: 'tab', 'aria-selected': k === kind },
       { tracks: 'Tracks', playlists: 'Playlists', users: 'Artists' }[k])));
@@ -1019,6 +1050,12 @@ const r = await fetch('/api/session').catch(() => null);
 session = r ? { ...session, ...(await r.json().catch(() => ({}))) } : session;
 if (r?.status === 401) showLogin();
 else {
+  // Opened from the share sheet (manifest share_target): /share?url=…&text=…
+  if (location.pathname === '/share') {
+    const q = new URLSearchParams(location.search);
+    history.replaceState(null, '', '/#/search');
+    openLink(['url', 'text', 'title'].map((k) => q.get(k) ?? '').join(' '));
+  }
   if (r?.ok) {
     // New account for this browser: its server copy is not what we hold, so start from rev 0.
     if (store.get('syncUser', null) !== session.user) { sync.rev = 0; store.set('syncRev', 0); store.set('syncUser', session.user); }
