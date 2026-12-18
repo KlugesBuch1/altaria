@@ -1,5 +1,6 @@
 // altaria web: SoundCloud search, charts, a local library and one player.
 import { cleanLibrary, mergeLibrary, HISTORY_LIMIT } from './library.js';
+import { shuffleFrom, nextIndex, move } from './queue.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -207,7 +208,7 @@ function toast(text) {
 
 function favButton(track) {
   const b = h('button', { class: 'icon fav', 'aria-label': 'Favorite' });
-  const paint = () => { const on = lib.isFav(track.id); b.textContent = on ? '♥' : '♡'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
+  const paint = () => { const on = lib.isFav(track.id); setIcon(b, on ? 'heartFill' : 'heart'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
   b.addEventListener('click', (e) => { e.stopPropagation(); toast(lib.toggleFav(track) ? 'Added to favorites' : 'Removed from favorites'); paint(); paintPlayer(); });
   paint();
   return b;
@@ -543,10 +544,37 @@ async function route() {
 addEventListener('hashchange', route);
 
 // ---------- player ----------
+const ICONS = {
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" stroke="none"/>',
+  prev: '<path d="M6 5h2v14H6zM20 5v14L9 12z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  shuffle: '<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  repeat: '<path d="m17 1 4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/>',
+  repeatOne: '<path d="m17 1 4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/><path d="M11 10h1.5v5" stroke-width="1.6"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.6 1-1.1a5.5 5.5 0 0 0 0-7.7z"/>',
+  heartFill: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.6 1-1.1a5.5 5.5 0 0 0 0-7.7z" fill="currentColor" stroke="none"/>',
+  queue: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  drag: '<path d="M4 9h16M4 15h16"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+function setIcon(el, name) {
+  if (el.dataset.cur === name) return;
+  el.innerHTML = svg(name);
+  el.dataset.cur = name;
+}
+document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
+const all = (sel) => document.querySelectorAll(sel);
+
 const audio = new Audio();
 audio.preload = 'auto';
 let queue = [];
 let index = 0;
+let original = null; // the unshuffled order while shuffle is on
+let shuffle = false;
+let repeat = 'off';  // off | all | one
 let hls = null;
 let loadToken = 0;
 let loadedId = null; // track whose stream is attached to the audio element
@@ -557,14 +585,31 @@ const current = () => queue[index];
 let savedAt = 0;
 function saveQueue() {
   savedAt = Date.now();
-  store.set('player', { queue: queue.map(slim), index, position: loadedId ? audio.currentTime : resumeAt });
+  store.set('player', {
+    queue: queue.map(slim), original: original?.map(slim) ?? null, index, shuffle, repeat,
+    position: loadedId ? audio.currentTime : resumeAt,
+  });
 }
 
 async function play(list, start) {
-  queue = list.slice();
-  index = start;
   resumeAt = 0;
+  if (shuffle) { original = list.slice(); queue = shuffleFrom(list, start); index = 0; }
+  else { original = null; queue = list.slice(); index = start; }
   await load();
+}
+
+function setShuffle(on) {
+  shuffle = on;
+  const playing = current();
+  if (on && queue.length) { original = queue.slice(); queue = shuffleFrom(queue, index); index = 0; }
+  else if (!on && original) { queue = original; index = Math.max(0, queue.findIndex((t) => t.id === playing?.id)); original = null; }
+  saveQueue();
+  paintPlayer();
+}
+function cycleRepeat() {
+  repeat = { off: 'all', all: 'one', one: 'off' }[repeat];
+  saveQueue();
+  paintPlayer();
 }
 
 let hlsLib;
@@ -627,7 +672,16 @@ function failed(e) {
   if (index + 1 < queue.length) { index++; load(); } else paintPlayer();
 }
 
-const next = () => { if (index + 1 < queue.length) { index++; load(); } };
+// auto: the track ended by itself, so "repeat one" replays it.
+function advance(auto) {
+  const n = nextIndex(index, queue.length, repeat, auto);
+  if (n === null) return auto ? queueEnded() : undefined;
+  if (n === index) { audio.currentTime = 0; audio.play().catch(() => {}); return; }
+  index = n;
+  load();
+}
+function queueEnded() { paintPlayer(); }
+const next = () => advance(false);
 const previous = () => {
   if (audio.currentTime > 3 || index === 0) audio.currentTime = 0;
   else { index--; load(); }
@@ -638,26 +692,35 @@ const toggle = () => {
   audio.paused ? audio.play().catch(() => {}) : audio.pause();
 };
 
-audio.addEventListener('ended', next);
+audio.addEventListener('ended', () => advance(true));
 audio.addEventListener('error', () => { if (!hls && audio.src) failed(new Error('Stream failed')); });
 ['play', 'pause', 'playing', 'waiting'].forEach((ev) => audio.addEventListener(ev, () => paintPlayer()));
 
-const seek = $('#seek');
-let seeking = false;
-seek.addEventListener('input', () => { seeking = true; $('#p-time').textContent = `${fmt(seek.value / 1000 * duration())} / ${fmt(duration())}`; });
-seek.addEventListener('change', () => {
-  seeking = false;
-  if (loadedId && isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
-  else if (current()) { resumeAt = seek.value / 1000 * duration() / 1000; saveQueue(); }
-});
 const duration = () => isFinite(audio.duration) && audio.duration ? audio.duration * 1000 : current()?.duration ?? 0;
+let seeking = false;
+function paintTime(ms) {
+  all('[data-bind=time]').forEach((el) => { el.textContent = `${fmt(ms)} / ${fmt(duration())}`; });
+  all('[data-bind=elapsed]').forEach((el) => { el.textContent = fmt(ms); });
+  all('[data-bind=duration]').forEach((el) => { el.textContent = fmt(duration()); });
+}
+all('.seek').forEach((seek) => {
+  seek.addEventListener('input', () => { seeking = true; paintTime(seek.value / 1000 * duration()); });
+  seek.addEventListener('change', () => {
+    seeking = false;
+    if (loadedId && isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
+    else if (current()) { resumeAt = seek.value / 1000 * duration() / 1000; saveQueue(); }
+  });
+});
+function paintPosition(ms) {
+  if (seeking) return;
+  const v = duration() ? Math.round(ms / duration() * 1000) : 0;
+  all('.seek').forEach((seek) => { seek.value = v; });
+  paintTime(ms);
+}
 
 audio.addEventListener('timeupdate', () => {
   if (Date.now() - savedAt > 5000) saveQueue();
-  if (!seeking) {
-    seek.value = duration() ? Math.round(audio.currentTime * 1000 / duration() * 1000) : 0;
-    $('#p-time').textContent = `${fmt(audio.currentTime * 1000)} / ${fmt(duration())}`;
-  }
+  paintPosition(audio.currentTime * 1000);
   if ('mediaSession' in navigator && isFinite(audio.duration)) {
     try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch { /* not supported */ }
   }
@@ -668,18 +731,24 @@ function paintPlayer(loading) {
   $('#player').hidden = !track;
   document.body.classList.toggle('has-player', !!track);
   if (!track) return;
-  const cover = art(track, 't120x120');
-  $('#p-art').style.visibility = cover ? '' : 'hidden';
-  if (cover) $('#p-art').src = cover;
-  $('#p-title').textContent = track.title;
-  $('#p-artist').textContent = loading ? 'Loading…' : artist(track);
-  $('#p-play').textContent = audio.paused ? '▶' : '❚❚';
-  $('#p-play').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
-  $('#p-prev').disabled = index === 0 && audio.currentTime <= 3;
-  $('#p-next').disabled = index + 1 >= queue.length;
+  all('[data-bind=art]').forEach((el) => {
+    const cover = art(track, el.dataset.size ?? 't120x120');
+    el.style.visibility = cover ? '' : 'hidden';
+    if (cover && el.src !== cover) el.src = cover;
+  });
+  all('[data-bind=title]').forEach((el) => { el.textContent = track.title; });
+  all('[data-bind=artist]').forEach((el) => { el.textContent = loading ? 'Loading…' : artist(track); });
+  all('[data-act=play]').forEach((b) => { setIcon(b, audio.paused ? 'play' : 'pause'); b.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); });
+  all('[data-act=prev]').forEach((b) => { b.disabled = index === 0 && audio.currentTime <= 3; });
+  all('[data-act=next]').forEach((b) => { b.disabled = index + 1 >= queue.length && repeat !== 'all'; });
   const fav = lib.isFav(track.id);
-  $('#p-fav').textContent = fav ? '♥' : '♡';
-  $('#p-fav').classList.toggle('on', fav);
+  all('[data-act=fav]').forEach((b) => { setIcon(b, fav ? 'heartFill' : 'heart'); b.classList.toggle('on', fav); b.setAttribute('aria-pressed', fav); });
+  all('[data-act=shuffle]').forEach((b) => { b.classList.toggle('on', shuffle); b.setAttribute('aria-pressed', shuffle); });
+  all('[data-act=repeat]').forEach((b) => {
+    setIcon(b, repeat === 'one' ? 'repeatOne' : 'repeat');
+    b.classList.toggle('on', repeat !== 'off');
+    b.setAttribute('aria-label', { off: 'Repeat off', all: 'Repeat all', one: 'Repeat one' }[repeat]);
+  });
   document.title = `${track.title} · altaria`;
   paintQueue();
   if ('mediaSession' in navigator) {
@@ -696,12 +765,21 @@ function paintQueue() {
       img(art(t, 't120x120')), h('div', { class: 'meta' }, h('div', { class: 'title' }, t.title), h('div', { class: 'sub' }, artist(t)))))));
   $('#queue-list .on')?.scrollIntoView({ block: 'nearest' });
 }
+const toggleQueue = () => { $('#queue').hidden = !$('#queue').hidden; paintQueue(); };
 
-$('#p-play').addEventListener('click', toggle);
-$('#p-next').addEventListener('click', next);
-$('#p-prev').addEventListener('click', previous);
-$('#p-fav').addEventListener('click', () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } });
-$('#p-queue').addEventListener('click', () => { $('#queue').hidden = !$('#queue').hidden; paintQueue(); });
+const ACTIONS = {
+  play: toggle,
+  next,
+  prev: previous,
+  shuffle: () => setShuffle(!shuffle),
+  repeat: cycleRepeat,
+  queue: toggleQueue,
+  fav: () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } },
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b && ACTIONS[b.dataset.act]) ACTIONS[b.dataset.act]();
+});
 $('#queue-close').addEventListener('click', () => { $('#queue').hidden = true; });
 
 if ('mediaSession' in navigator) {
@@ -725,11 +803,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const savedPlayer = store.get('player', null);
 if (savedPlayer?.queue?.length) {
   queue = savedPlayer.queue;
+  original = savedPlayer.original ?? null;
+  shuffle = !!savedPlayer.shuffle && !!original;
+  repeat = ['all', 'one'].includes(savedPlayer.repeat) ? savedPlayer.repeat : 'off';
   index = Math.min(savedPlayer.index ?? 0, queue.length - 1);
   resumeAt = savedPlayer.position || 0;
   paintPlayer();
-  $('#p-time').textContent = `${fmt(resumeAt * 1000)} / ${fmt(current().duration)}`;
-  seek.value = current().duration ? Math.round(resumeAt * 1e6 / current().duration) : 0;
+  paintPosition(resumeAt * 1000);
 }
 
 // Offline: no answer at all, so keep going with the local library.

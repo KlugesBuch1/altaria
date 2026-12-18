@@ -33,7 +33,8 @@ select.input { width: auto; padding: 10px 14px; }
 .btn.ghost { background: transparent; border: 1px solid var(--hairline); }
 .btn.wide { width: 100%; margin-top: 12px; }
 .btn:disabled { opacity: .5; cursor: default; }
-.icon { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: 18px; color: var(--muted); }
+.icon { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: 18px; color: var(--muted); display: inline-grid; place-items: center; padding: 0; }
+.icon.on { color: var(--rose); }
 .icon:hover:not(:disabled) { background: var(--panel-high); color: var(--cream); }
 .icon:disabled { opacity: .35; cursor: default; }
 .fav.on { color: var(--rose); }
@@ -96,7 +97,7 @@ dialog .actions { justify-content: flex-end; }
   body.has-player main { padding-bottom: calc(var(--tabs-h) + var(--player-h) + 24px); }
   .player { left: 0; bottom: var(--tabs-h); padding: 0 6px 0 10px; gap: 2px; }
   .player .meta { max-width: none; }
-  .player .time, #p-prev, #p-fav { display: none; }
+  .player .time, .player .wide-only { display: none; }
   .queue { top: 0; bottom: calc(var(--tabs-h) + var(--player-h)); }
   .toast { bottom: calc(var(--tabs-h) + var(--player-h) + 12px); }
   .hero { flex-direction: column; align-items: flex-start; }

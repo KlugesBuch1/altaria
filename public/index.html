@@ -28,18 +28,20 @@
   </section>
 
   <footer id="player" class="player" hidden>
-    <input id="seek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-    <img id="p-art" class="art" alt="">
+    <input class="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+    <img class="art" data-bind="art" alt="">
     <div class="meta">
-      <div id="p-title" class="title"></div>
-      <div id="p-artist" class="sub"></div>
+      <div class="title" data-bind="title"></div>
+      <div class="sub" data-bind="artist"></div>
     </div>
-    <span id="p-time" class="time">0:00 / 0:00</span>
-    <button class="icon fav" id="p-fav" aria-label="Favorite">♡</button>
-    <button class="icon" id="p-prev" aria-label="Previous">⏮</button>
-    <button class="icon play" id="p-play" aria-label="Play">▶</button>
-    <button class="icon" id="p-next" aria-label="Next">⏭</button>
-    <button class="icon" id="p-queue" aria-label="Show queue">☰</button>
+    <span class="time" data-bind="time">0:00 / 0:00</span>
+    <button class="icon wide-only" data-act="shuffle" data-icon="shuffle" aria-label="Shuffle"></button>
+    <button class="icon fav wide-only" data-act="fav" aria-label="Favorite"></button>
+    <button class="icon wide-only" data-act="prev" data-icon="prev" aria-label="Previous"></button>
+    <button class="icon play" data-act="play" data-icon="play" aria-label="Play"></button>
+    <button class="icon" data-act="next" data-icon="next" aria-label="Next"></button>
+    <button class="icon wide-only" data-act="repeat" data-icon="repeat" aria-label="Repeat off"></button>
+    <button class="icon" data-act="queue" data-icon="queue" aria-label="Show queue"></button>
   </footer>
 
   <dialog id="dialog"></dialog>
