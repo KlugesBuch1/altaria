@@ -421,19 +421,38 @@ async function playlistView(id) {
   } catch (e) { main.replaceChildren(errorBox(e, route)); }
 }
 
-async function userView(id) {
+async function userView(id, params) {
+  const tab = params.get('tab') ?? 'tracks';
   main.replaceChildren(spinner());
   try {
     const u = await api(`/users/${id}`);
     const list = h('ol', { class: 'list' });
     const tracks = [];
     const playAll = h('button', { class: 'btn', onclick: () => play(tracks, 0) }, 'Play');
-    main.replaceChildren(header(u.username, `${count(u.followers_count)} followers · ${u.track_count ?? 0} tracks`, artworkAt(u.avatar_url), [playAll]), list);
-    main.append(await paged(`/users/${id}/tracks?limit=50`, (items) => {
+    const tabs = h('div', { class: 'tabs' }, [['tracks', 'Tracks'], ['playlists', 'Playlists'], ['albums', 'Albums'], ['reposts', 'Reposts']].map(([k, label]) =>
+      h('a', { href: `#/user/${id}?tab=${k}`, class: k === tab ? 'on' : '' }, label)));
+    main.replaceChildren(header(u.username, `${count(u.followers_count)} followers · ${u.track_count ?? 0} tracks`, artworkAt(u.avatar_url), [playAll]), tabs, list);
+    const addTracks = (items) => {
       const start = tracks.length;
       tracks.push(...items);
       items.forEach((t, i) => list.append(trackRow(t, tracks, start + i)));
-    }, list));
+    };
+    const playlistRow = (p) => cardRow(art(p, 't120x120'), p.title, `${artist(p)} · ${p.track_count ?? 0} tracks`, `#/playlist/${p.id}`);
+    let more;
+    if (tab === 'tracks') more = await paged(`/users/${id}/tracks?limit=50`, addTracks, list);
+    else if (tab === 'playlists' || tab === 'albums') {
+      playAll.hidden = true;
+      more = await paged(`/users/${id}/${tab === 'albums' ? 'albums' : 'playlists_without_albums'}?limit=50`, (items) => list.append(...items.map(playlistRow)), list);
+    } else {
+      // Reposts mix tracks and playlists; Play covers the reposted tracks.
+      more = await paged(`/stream/users/${id}/reposts?limit=50`, (items) => {
+        for (const item of items) {
+          if (item.kind === 'playlist') list.append(playlistRow(item));
+          else addTracks([item]);
+        }
+      }, list, (item) => item.track ?? item.playlist ?? null);
+    }
+    main.append(more);
   } catch (e) { main.replaceChildren(errorBox(e, route)); }
 }
 
@@ -591,7 +610,7 @@ async function route() {
   if (name === 'browse') return browseView(params);
   if (name === 'library') return libraryView(params);
   if (name === 'playlist') return playlistView(id);
-  if (name === 'user') return userView(id);
+  if (name === 'user') return userView(id, params);
   if (name === 'local') return localPlaylistView(id);
   return searchView(params);
 }
