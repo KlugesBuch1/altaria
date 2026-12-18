@@ -549,11 +549,21 @@ let queue = [];
 let index = 0;
 let hls = null;
 let loadToken = 0;
+let loadedId = null; // track whose stream is attached to the audio element
+let resumeAt = 0;    // saved position to seek to once the restored track loads
 const current = () => queue[index];
+
+// The queue survives reloads and the OS killing the PWA in the background.
+let savedAt = 0;
+function saveQueue() {
+  savedAt = Date.now();
+  store.set('player', { queue: queue.map(slim), index, position: loadedId ? audio.currentTime : resumeAt });
+}
 
 async function play(list, start) {
   queue = list.slice();
   index = start;
+  resumeAt = 0;
   await load();
 }
 
@@ -596,6 +606,13 @@ async function load() {
     if (token !== loadToken) return;
     await attach(body);
     if (token !== loadToken) return;
+    loadedId = track.id;
+    if (resumeAt) {
+      const at = resumeAt;
+      resumeAt = 0;
+      audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true });
+    }
+    saveQueue();
     await audio.play().catch((e) => { if (e.name !== 'NotAllowedError') throw e; });
     lib.recordPlay(track);
   } catch (e) {
@@ -615,7 +632,11 @@ const previous = () => {
   if (audio.currentTime > 3 || index === 0) audio.currentTime = 0;
   else { index--; load(); }
 };
-const toggle = () => { if (!current()) return; audio.paused ? audio.play().catch(() => {}) : audio.pause(); };
+const toggle = () => {
+  if (!current()) return;
+  if (loadedId !== current().id) return load();
+  audio.paused ? audio.play().catch(() => {}) : audio.pause();
+};
 
 audio.addEventListener('ended', next);
 audio.addEventListener('error', () => { if (!hls && audio.src) failed(new Error('Stream failed')); });
@@ -624,10 +645,15 @@ audio.addEventListener('error', () => { if (!hls && audio.src) failed(new Error(
 const seek = $('#seek');
 let seeking = false;
 seek.addEventListener('input', () => { seeking = true; $('#p-time').textContent = `${fmt(seek.value / 1000 * duration())} / ${fmt(duration())}`; });
-seek.addEventListener('change', () => { seeking = false; if (isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration; });
+seek.addEventListener('change', () => {
+  seeking = false;
+  if (loadedId && isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
+  else if (current()) { resumeAt = seek.value / 1000 * duration() / 1000; saveQueue(); }
+});
 const duration = () => isFinite(audio.duration) && audio.duration ? audio.duration * 1000 : current()?.duration ?? 0;
 
 audio.addEventListener('timeupdate', () => {
+  if (Date.now() - savedAt > 5000) saveQueue();
   if (!seeking) {
     seek.value = duration() ? Math.round(audio.currentTime * 1000 / duration() * 1000) : 0;
     $('#p-time').textContent = `${fmt(audio.currentTime * 1000)} / ${fmt(duration())}`;
@@ -693,6 +719,18 @@ document.addEventListener('keydown', (e) => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+addEventListener('pagehide', saveQueue);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && current()) saveQueue(); });
+const savedPlayer = store.get('player', null);
+if (savedPlayer?.queue?.length) {
+  queue = savedPlayer.queue;
+  index = Math.min(savedPlayer.index ?? 0, queue.length - 1);
+  resumeAt = savedPlayer.position || 0;
+  paintPlayer();
+  $('#p-time').textContent = `${fmt(resumeAt * 1000)} / ${fmt(current().duration)}`;
+  seek.value = current().duration ? Math.round(resumeAt * 1e6 / current().duration) : 0;
+}
 
 // Offline: no answer at all, so keep going with the local library.
 const r = await fetch('/api/session').catch(() => null);
