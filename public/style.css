@@ -137,3 +137,5 @@ body.np-shown .queue { z-index: 8; bottom: 0; }
 .np-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .check { display: flex; align-items: center; gap: 10px; padding: 6px 2px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--rose); }
+.recent { margin-top: 20px; }
+.recent h2 { margin: 0; flex: 1; }

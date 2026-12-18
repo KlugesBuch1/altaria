@@ -356,18 +356,41 @@ async function paged(path, render, container, parse = (x) => x) {
 async function searchView(params) {
   const q = params.get('q') ?? '';
   const kind = params.get('kind') ?? 'tracks';
-  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search, or paste a SoundCloud link', 'aria-label': 'Search' });
+  const suggest = h('datalist', { id: 'suggest' });
+  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search, or paste a SoundCloud link', 'aria-label': 'Search', list: 'suggest', autocomplete: 'off' });
+  const fill = (words) => suggest.replaceChildren(...[...new Set(words)].slice(0, 10).map((w) => h('option', { value: w })));
+  let typing;
+  input.addEventListener('input', (e) => {
+    // Picking a suggestion searches right away.
+    if (e.inputType === 'insertReplacementText' || e.inputType === undefined) return form.requestSubmit();
+    const v = input.value.trim();
+    clearTimeout(typing);
+    const recent = lib.searches.filter((x) => x.toLowerCase().startsWith(v.toLowerCase()));
+    if (v.length < 2 || LINK.test(v)) return fill(recent);
+    typing = setTimeout(async () => {
+      const page = await api(`/search/queries?q=${encodeURIComponent(v)}&limit=8`).catch(() => null);
+      if (input.value.trim() === v) fill([...recent, ...(page?.collection ?? []).map((x) => x.output).filter(Boolean)]);
+    }, 200);
+  });
   const form = h('form', { class: 'search', onsubmit: async (e) => {
     e.preventDefault();
     const v = input.value.trim();
     if (!v || await openLink(v)) return;
+    lib.searches = [v, ...lib.searches.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 20);
+    lib.save('searches');
     location.hash = `#/search?q=${encodeURIComponent(v)}&kind=${kind}`;
-  } }, input);
+  } }, input, suggest);
   const tabs = h('div', { class: 'tabs', role: 'tablist' }, ['tracks', 'playlists', 'users'].map((k) =>
     h('a', { href: `#/search?q=${encodeURIComponent(q)}&kind=${k}`, class: k === kind ? 'on' : '', role: 'tab', 'aria-selected': k === kind },
       { tracks: 'Tracks', playlists: 'Playlists', users: 'Artists' }[k])));
   main.replaceChildren(h('h1', {}, 'Search'), form);
-  if (!q) { input.focus(); return main.append(h('div', { class: 'empty' }, 'Search SoundCloud. No account needed.')); }
+  if (!q) {
+    input.focus();
+    if (!lib.searches.length) return main.append(h('div', { class: 'empty' }, 'Search SoundCloud, or paste a link. No account needed.'));
+    return main.append(h('div', { class: 'recent' },
+      h('div', { class: 'toolbar' }, h('h2', {}, 'Recent'), h('button', { class: 'btn ghost', onclick: () => { lib.searches = []; lib.save('searches'); route(); } }, 'Clear')),
+      h('div', { class: 'tabs' }, lib.searches.map((x) => h('a', { href: `#/search?q=${encodeURIComponent(x)}&kind=${kind}` }, x)))));
+  }
   main.append(tabs);
   const list = h('ol', { class: 'list' });
   main.append(list);
