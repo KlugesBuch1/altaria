@@ -1,4 +1,6 @@
 // altaria web: SoundCloud search, charts, a local library and one player.
+import { cleanLibrary, mergeLibrary, HISTORY_LIMIT } from './library.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
 
@@ -60,7 +62,15 @@ const lib = {
   favorites: store.get('favorites', []), // [{track, local, imported}], newest local first
   playlists: store.get('playlists', []), // [{id, name, tracks}]
   history: store.get('history', []),     // [{track, at}], newest first
+  searches: store.get('searches', []),   // recent queries, newest first
   save(key) { store.set(key, this[key]); },
+  replace(data) {
+    Object.assign(this, cleanLibrary(data));
+    for (const key of ['favorites', 'playlists', 'history', 'searches']) this.save(key);
+  },
+  toJSON() {
+    return { format: 'altaria-library', version: 1, favorites: this.favorites, playlists: this.playlists, history: this.history, searches: this.searches };
+  },
   isFav(id) { return this.favorites.some((f) => f.track.id === id && (f.local || f.imported)); },
   toggleFav(track) {
     const i = this.favorites.findIndex((f) => f.track.id === track.id);
@@ -73,7 +83,7 @@ const lib = {
     const last = this.history[0];
     if (last && last.track.id === track.id && Date.now() - last.at < 45000) return;
     this.history.unshift({ track: slim(track), at: Date.now() });
-    this.history.length = Math.min(this.history.length, 500);
+    this.history.length = Math.min(this.history.length, HISTORY_LIMIT);
     this.save('history');
   },
 };
@@ -285,7 +295,10 @@ function libraryView(params) {
   const tab = params.get('tab') ?? 'favorites';
   const tabs = h('div', { class: 'tabs' }, [['favorites', 'Favorites'], ['playlists', 'Playlists'], ['history', 'History']].map(([k, label]) =>
     h('a', { href: `#/library?tab=${k}`, class: k === tab ? 'on' : '' }, label)));
-  main.replaceChildren(h('h1', {}, 'Library'), tabs);
+  main.replaceChildren(h('div', { class: 'title-row' }, h('h1', {}, 'Library'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn ghost', onclick: exportLibrary }, 'Export'),
+      h('button', { class: 'btn ghost', onclick: importLibraryFile }, 'Import file'))), tabs);
 
   if (tab === 'favorites') {
     const tracks = lib.favorites.map((f) => f.track);
@@ -325,6 +338,30 @@ function localPlaylistView(id) {
         lib.playlists = lib.playlists.filter((p) => p !== pl); lib.save('playlists'); location.hash = '#/library?tab=playlists';
       } }, 'Delete')]),
     pl.tracks.length ? trackList(pl.tracks, remove) : h('div', { class: 'empty' }, 'Add tracks with + from search, browse or favorites.'));
+}
+
+// ---------- backup file ----------
+function exportLibrary() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ ...lib.toJSON(), exportedAt: new Date().toISOString() })], { type: 'application/json' }));
+  h('a', { href: url, download: `altaria-library-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function importLibraryFile() {
+  const input = h('input', { type: 'file', accept: 'application/json,.json' });
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const before = lib.favorites.length + lib.playlists.length;
+      lib.replace(mergeLibrary(lib.toJSON(), JSON.parse(await file.text())));
+      toast(`Imported ${lib.favorites.length + lib.playlists.length - before} new favorites and playlists`);
+      route();
+    } catch (e) {
+      toast(e instanceof SyntaxError ? 'That file is not valid JSON' : e.message);
+    }
+  });
+  input.click();
 }
 
 // ---------- likes import ----------

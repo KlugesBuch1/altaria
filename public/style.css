@@ -103,3 +103,5 @@ dialog .actions { justify-content: flex-end; }
   .hero-art { width: 140px; height: 140px; }
   .when { display: none; }
 }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.title-row .actions { margin: 0; }
