@@ -703,7 +703,25 @@ function advance(auto) {
   index = n;
   load();
 }
-function queueEnded() { paintPlayer(); }
+// When the queue runs out, keep going with tracks SoundCloud lists as related.
+let autoplay = store.get('autoplay', true);
+async function queueEnded() {
+  const last = current();
+  if (!autoplay || !last) return paintPlayer();
+  try {
+    const page = await api(`/tracks/${last.id}/related?limit=20`);
+    const have = new Set(queue.map((t) => t.id));
+    const more = (page.collection ?? []).filter((t) => playable(t) && !have.has(t.id));
+    if (!more.length || current() !== last) return paintPlayer();
+    queue.push(...more);
+    original?.push(...more);
+    index++;
+    load();
+  } catch (e) {
+    toast(`Autoplay stopped: ${e.message}`);
+    paintPlayer();
+  }
+}
 const next = () => advance(false);
 const previous = () => {
   if (audio.currentTime > 3 || index === 0) audio.currentTime = 0;
@@ -771,6 +789,7 @@ function paintPlayer(loading) {
   all('[data-act=next]').forEach((b) => { b.disabled = index + 1 >= queue.length && repeat !== 'all'; });
   const fav = lib.isFav(track.id);
   all('[data-act=fav]').forEach((b) => { setIcon(b, fav ? 'heartFill' : 'heart'); b.classList.toggle('on', fav); b.setAttribute('aria-pressed', fav); });
+  all('[data-act=autoplay]').forEach((b) => { b.classList.toggle('on', autoplay); b.setAttribute('aria-pressed', autoplay); b.textContent = autoplay ? 'Autoplay on' : 'Autoplay off'; });
   all('[data-act=shuffle]').forEach((b) => { b.classList.toggle('on', shuffle); b.setAttribute('aria-pressed', shuffle); });
   all('[data-act=repeat]').forEach((b) => {
     setIcon(b, repeat === 'one' ? 'repeatOne' : 'repeat');
@@ -882,6 +901,7 @@ const ACTIONS = {
   next,
   prev: previous,
   shuffle: () => setShuffle(!shuffle),
+  autoplay: () => { autoplay = !autoplay; store.set('autoplay', autoplay); paintPlayer(); },
   repeat: cycleRepeat,
   queue: toggleQueue,
   fav: () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } },
