@@ -18,6 +18,7 @@ const store = {
 // ---------- SoundCloud via the server ----------
 async function api(path) {
   const r = await fetch('/api/v2' + path);
+  if (r.status === 401) { showLogin(); throw new Error('Log in first'); }
   if (!r.ok) throw new Error(r.status === 404 ? 'Not found on SoundCloud' : `SoundCloud returned HTTP ${r.status}`);
   return r.json();
 }
@@ -63,7 +64,7 @@ const lib = {
   playlists: store.get('playlists', []), // [{id, name, tracks}]
   history: store.get('history', []),     // [{track, at}], newest first
   searches: store.get('searches', []),   // recent queries, newest first
-  save(key) { store.set(key, this[key]); },
+  save(key) { store.set(key, this[key]); sync.changed(); },
   replace(data) {
     Object.assign(this, cleanLibrary(data));
     for (const key of ['favorites', 'playlists', 'history', 'searches']) this.save(key);
@@ -87,6 +88,96 @@ const lib = {
     this.save('history');
   },
 };
+
+// ---------- server sync ----------
+// The server copy wins on open; local edits are pushed shortly after they happen.
+// If two devices edit at once the server answers 409 and the two are merged.
+const sync = {
+  on: false,
+  quiet: false,
+  rev: store.get('syncRev', 0),
+  dirty: store.get('syncDirty', false),
+  timer: null,
+  changed() {
+    if (!this.on || this.quiet) return;
+    this.dirty = true;
+    store.set('syncDirty', true);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.push(), 800);
+  },
+  apply(library, rev) {
+    this.quiet = true;
+    lib.replace(library ?? {});
+    this.quiet = false;
+    this.rev = rev;
+    store.set('syncRev', rev);
+  },
+  async pull() {
+    const r = await fetch('/api/library').catch(() => null);
+    if (!r?.ok) return;
+    const { rev, library } = await r.json();
+    if (this.dirty) {
+      if (rev !== this.rev) this.apply(mergeLibrary(library ?? {}, lib.toJSON()), rev);
+      return this.push();
+    }
+    if (rev !== this.rev) { this.apply(library, rev); route(); }
+  },
+  async push() {
+    clearTimeout(this.timer);
+    const r = await fetch('/api/library', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rev: this.rev, library: lib.toJSON() }),
+    }).catch(() => null);
+    if (r?.status === 409) return this.pull(); // still dirty, so pull merges then pushes again
+    if (!r?.ok) return; // offline: stays dirty and goes out with the next change or pull
+    this.rev = (await r.json()).rev;
+    this.dirty = false;
+    store.set('syncRev', this.rev);
+    store.set('syncDirty', false);
+  },
+  start() {
+    this.on = true;
+    // First sync on this browser: keep what is already here by treating it as unsaved.
+    if (!this.rev && (lib.favorites.length || lib.playlists.length || lib.history.length)) this.dirty = true;
+    this.pull();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.pull(); });
+    addEventListener('online', () => this.pull());
+    setInterval(() => { if (document.visibilityState === 'visible') this.pull(); }, 60000);
+  },
+};
+
+// ---------- login ----------
+let session = { user: null, loginRequired: false };
+function showLogin() {
+  if (document.body.classList.contains('locked')) return;
+  document.body.classList.add('locked');
+  audio.pause();
+  const name = h('input', { class: 'input', autocomplete: 'username', required: true, 'aria-label': 'Name', placeholder: 'Name' });
+  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Password', placeholder: 'Password' });
+  const status = h('p', { class: 'sub', role: 'status' });
+  const go = h('button', { class: 'btn wide' }, 'Log in');
+  main.replaceChildren(h('form', { class: 'login', onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: name.value, password: pass.value }) }).catch(() => null);
+    if (r?.ok) {
+      // A different account must not inherit another account's library.
+      const prev = store.get('syncUser', null);
+      if (prev && prev !== 'default' && prev !== (await r.json()).user) localStorage.clear();
+      return location.reload();
+    }
+    status.textContent = r ? (await r.json().catch(() => ({}))).error ?? 'Could not log in' : 'No connection';
+    go.disabled = false;
+  } }, h('h1', {}, 'altaria'), name, pass, status, go));
+  name.focus();
+}
+
+async function logout() {
+  if (sync.dirty) await sync.push();
+  await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+  localStorage.clear();
+  location.reload();
+}
 
 // ---------- DOM helpers ----------
 function h(tag, props = {}, ...children) {
@@ -298,7 +389,8 @@ function libraryView(params) {
   main.replaceChildren(h('div', { class: 'title-row' }, h('h1', {}, 'Library'),
     h('div', { class: 'actions' },
       h('button', { class: 'btn ghost', onclick: exportLibrary }, 'Export'),
-      h('button', { class: 'btn ghost', onclick: importLibraryFile }, 'Import file'))), tabs);
+      h('button', { class: 'btn ghost', onclick: importLibraryFile }, 'Import file'),
+      session.loginRequired && h('button', { class: 'btn ghost', onclick: logout }, `Log out ${session.user}`))), tabs);
 
   if (tab === 'favorites') {
     const tracks = lib.favorites.map((f) => f.track);
@@ -499,6 +591,7 @@ async function load() {
   try {
     const r = await fetch('/api/stream/' + track.id);
     const body = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); return; }
     if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
     if (token !== loadToken) return;
     await attach(body);
@@ -600,4 +693,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-route();
+
+// Offline: no answer at all, so keep going with the local library.
+const r = await fetch('/api/session').catch(() => null);
+session = r ? { ...session, ...(await r.json().catch(() => ({}))) } : session;
+if (r?.status === 401) showLogin();
+else {
+  if (r?.ok) {
+    // New account for this browser: its server copy is not what we hold, so start from rev 0.
+    if (store.get('syncUser', null) !== session.user) { sync.rev = 0; store.set('syncRev', 0); store.set('syncUser', session.user); }
+    sync.start();
+  }
+  route();
+}

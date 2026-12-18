@@ -5,11 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import crypto from 'node:crypto';
+import { cleanLibrary } from './public/library.js';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const TIMEOUT = 20000;
+const BODY_LIMIT = 10 * 1024 * 1024;
+const SESSION_DAYS = 365;
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -52,12 +56,78 @@ export function playbackOrder(track) {
   return (full.length ? full : all).sort((a, b) => rank(a) - rank(b));
 }
 
+// "alice:pw,bob:pw2" -> Map. Names become file names, so they are restricted.
+export function parseUsers(value) {
+  const users = new Map();
+  for (const pair of (value ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const i = pair.indexOf(':');
+    const name = pair.slice(0, i).toLowerCase();
+    if (i < 1 || !/^[a-z0-9_-]{1,32}$/.test(name) || i === pair.length - 1) {
+      throw new Error(`ALTARIA_USERS: "${pair.slice(0, Math.max(i, 0)) || pair}" needs to be name:password, name a-z 0-9 _ -`);
+    }
+    users.set(name, pair.slice(i + 1));
+  }
+  return users;
+}
+
+const sameSecret = (a, b) => crypto.timingSafeEqual(
+  crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest());
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > BODY_LIMIT) { reject(Object.assign(new Error('Body too large'), { status: 413 })); req.destroy(); }
+      else chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
+    });
+    req.on('error', reject);
+  });
+}
+
 export function createApp({
   api = 'https://api-v2.soundcloud.com',
   player = 'https://soundcloud.com/',
   assetPrefix = 'https://a-v2.sndcdn.com/assets/',
   extraMediaHost, // tests only
+  users = new Map(), // empty: no login, one shared library
+  dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data'),
 } = {}) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const secretFile = path.join(dataDir, 'secret');
+  if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+  const secret = fs.readFileSync(secretFile, 'utf8').trim();
+  const loginRequired = users.size > 0;
+
+  const sign = (value) => crypto.createHmac('sha256', secret).update(value).digest('base64url');
+  function sessionUser(req) {
+    if (!loginRequired) return 'default';
+    const raw = /(?:^|;\s*)altaria=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const [name, exp, sig] = (raw ?? '').split('.');
+    if (!name || !sig || !users.has(name) || Number(exp) < Date.now()) return null;
+    return sameSecret(sig, sign(`${name}.${exp}`)) ? name : null;
+  }
+  function setSession(req, res, name) {
+    const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    if (!name) return res.setHeader('Set-Cookie', `altaria=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
+    const exp = Date.now() + SESSION_DAYS * 864e5;
+    res.setHeader('Set-Cookie', `altaria=${name}.${exp}.${sign(`${name}.${exp}`)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+  }
+
+  const libraryFile = (name) => path.join(dataDir, `library-${name}.json`);
+  function readLibrary(name) {
+    try { return JSON.parse(fs.readFileSync(libraryFile(name), 'utf8')); } catch { return { rev: 0, library: null }; }
+  }
+  function writeLibrary(name, doc) {
+    const tmp = libraryFile(name) + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(doc));
+    fs.renameSync(tmp, libraryFile(name)); // atomic, so a crash never leaves half a file
+  }
   let clientId = null;
   let discovery = null;
 
@@ -121,6 +191,40 @@ export function createApp({
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+
+    if (p === '/api/session' && req.method === 'GET') {
+      const user = sessionUser(req);
+      return json(res, user ? 200 : 401, { user, loginRequired });
+    }
+    if (p === '/api/login' && req.method === 'POST') {
+      const { user = '', password = '' } = await readBody(req);
+      const name = String(user).trim().toLowerCase();
+      if (!users.has(name) || !sameSecret(String(password), users.get(name))) {
+        await new Promise((r) => setTimeout(r, 600)); // slows down guessing
+        return json(res, 401, { error: 'Wrong name or password' });
+      }
+      setSession(req, res, name);
+      return json(res, 200, { user: name });
+    }
+    if (p === '/api/logout' && req.method === 'POST') { setSession(req, res, null); return json(res, 200, {}); }
+
+    const user = p.startsWith('/api/') ? sessionUser(req) : 'static';
+    if (!user) return json(res, 401, { error: 'Log in first', loginRequired });
+
+    if (p === '/api/library') {
+      if (req.method === 'GET') return json(res, 200, readLibrary(user));
+      if (req.method === 'PUT') {
+        const body = await readBody(req);
+        const current = readLibrary(user);
+        // A stale rev means another device saved first; the client merges and retries.
+        if (body.rev !== current.rev) return json(res, 409, { error: 'Library changed on another device', rev: current.rev });
+        let library;
+        try { library = cleanLibrary(body.library); } catch (e) { return json(res, 400, { error: e.message }); }
+        const doc = { rev: current.rev + 1, savedAt: new Date().toISOString(), library };
+        writeLibrary(user, doc);
+        return json(res, 200, { rev: doc.rev });
+      }
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'GET only' });
 
     if (p.startsWith('/api/v2/')) {
@@ -165,12 +269,12 @@ export function createApp({
   return http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.destroy();
-      json(res, 502, { error: err.message || 'SoundCloud request failed' });
+      json(res, err.status ?? 502, { error: err.message || 'SoundCloud request failed' });
     });
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT) || 3000;
-  createApp().listen(port, () => console.log(`altaria on http://localhost:${port}`));
+  createApp({ users: parseUsers(process.env.ALTARIA_USERS), dataDir: process.env.ALTARIA_DATA || undefined }).listen(port, () => console.log(`altaria on http://localhost:${port}`));
 }

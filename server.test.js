@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createApp, rewritePlaylist, playbackOrder, isMediaUrl } from './server.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp, rewritePlaylist, playbackOrder, isMediaUrl, parseUsers } from './server.js';
+
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'altaria-'));
 
 const listen = (server) => new Promise((ok) => server.listen(0, () => ok(`http://localhost:${server.address().port}`)));
 
@@ -35,7 +40,7 @@ async function mockSoundCloud() {
 
 test('api passthrough discovers a client id and retries once after a 401', async (t) => {
   const sc = await mockSoundCloud();
-  const app = createApp({ api: sc.base, player: sc.base + '/', assetPrefix: sc.base + '/assets/', extraMediaHost: new URL(sc.base).host });
+  const app = createApp({ api: sc.base, player: sc.base + '/', assetPrefix: sc.base + '/assets/', extraMediaHost: new URL(sc.base).host, dataDir: tmpDir() });
   const base = await listen(app);
   t.after(() => { app.close(); sc.server.close(); });
 
@@ -83,4 +88,40 @@ test('helpers', () => {
     { url: 'e', format: { protocol: 'ctr-encrypted-hls' } },
   ] } });
   assert.deepEqual(order.map((t) => t.url), ['h']);
+});
+
+test('login guards the api and keeps one library per user', async (t) => {
+  const app = createApp({ users: parseUsers('alice:pw1,bob:pw2'), dataDir: tmpDir() });
+  const base = await listen(app);
+  t.after(() => app.close());
+  const req = (p, opts = {}, cookie) => fetch(base + p, { ...opts, headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) } });
+  const login = async (user, password) => {
+    const r = await req('/api/login', { method: 'POST', body: JSON.stringify({ user, password }) });
+    return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0] };
+  };
+
+  assert.equal((await req('/api/v2/search/tracks?q=x')).status, 401);
+  assert.equal((await req('/api/stream/1')).status, 401);
+  assert.equal((await req('/')).status, 200); // the shell itself is public
+  assert.equal((await login('alice', 'nope')).status, 401);
+  assert.equal((await req('/api/session', {}, 'altaria=alice.99999999999999.forged')).status, 401);
+
+  const alice = (await login('Alice', 'pw1')).cookie;
+  const bob = (await login('bob', 'pw2')).cookie;
+  assert.equal((await (await req('/api/session', {}, alice)).json()).user, 'alice');
+
+  const lib = { favorites: [{ track: { id: 1, title: 'a' }, local: true }] };
+  let r = await req('/api/library', { method: 'PUT', body: JSON.stringify({ rev: 0, library: lib }) }, alice);
+  assert.equal((await r.json()).rev, 1);
+  r = await req('/api/library', { method: 'PUT', body: JSON.stringify({ rev: 0, library: lib }) }, alice);
+  assert.equal(r.status, 409); // stale rev
+  assert.equal((await (await req('/api/library', {}, alice)).json()).library.favorites.length, 1);
+  assert.equal((await (await req('/api/library', {}, bob)).json()).rev, 0); // bob sees his own
+});
+
+test('parseUsers rejects names that are not safe file names', () => {
+  assert.deepEqual([...parseUsers(' a:b:c , B_2:x ')], [['a', 'b:c'], ['b_2', 'x']]);
+  assert.throws(() => parseUsers('../x:pw'));
+  assert.throws(() => parseUsers('nopassword:'));
+  assert.equal(parseUsers(undefined).size, 0);
 });
