@@ -1,11 +1,20 @@
 # altaria
 
-Ad-free SoundCloud listening as an installable web app (PWA). No account.
+Ad-free SoundCloud listening as a self-hostable, installable web app (PWA). No
+SoundCloud account needed.
 
-- Search tracks, playlists and artists; browse the charts by genre.
-- Open playlists and artist pages, queue tracks, seek, skip.
-- Favorites, playlists and listening history, synced through your server.
-- Import the public likes of any SoundCloud profile into favorites.
+- Search tracks, playlists and artists, with suggestions and recent searches;
+  browse the charts by genre.
+- Paste any SoundCloud link (including `on.soundcloud.com` short links), or
+  share one to the installed app, and it opens or plays.
+- Artist pages with tracks, playlists, albums and reposts.
+- A queue with play next, add to queue, drag to reorder, shuffle and repeat. It
+  survives reloads, and autoplays related tracks when it runs out.
+- A full-screen now playing view, a sleep timer and optional volume levelling.
+- Favorites, playlists, history and recent searches, synced through your server
+  with an optional login. Export and import as JSON.
+- Import a SoundCloud profile's public likes, playlists, albums and liked
+  playlists.
 - Lock-screen and media-key controls (Media Session), installable as an app.
 
 ## Run
@@ -61,7 +70,18 @@ the app:
 - `/api/stream/:id` picks the best stream (full before preview, progressive,
   then AAC HLS) and resolves it just before playback.
 - `/api/hls` and `/api/media` relay HLS playlists and segments, only from
-  SoundCloud's own CDN hosts.
+  SoundCloud's own CDN hosts. With volume levelling on, direct streams go
+  through `/api/media` too, because browsers silence cross-origin audio in
+  Web Audio.
+- `/api/resolve` turns a SoundCloud link into a track, playlist or profile,
+  following `on.soundcloud.com` short links. Only SoundCloud hosts are accepted.
+- `/api/library`, `/api/login` and `/api/session` store each user's library.
+
+Share to altaria works where the browser supports Web Share Target (Chrome and
+Edge on Android, once installed). iOS Safari does not; paste the link instead.
+
+Volume levelling is off by default: iOS can stop Web Audio when the screen
+locks, which would stop playback.
 
 ## Data
 
