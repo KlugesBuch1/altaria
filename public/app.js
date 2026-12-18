@@ -646,9 +646,48 @@ function loadHls() {
   return hlsLib;
 }
 
+// Volume levelling runs the audio through Web Audio. Browsers silence cross-origin
+// audio there, so while it is on, direct CDN streams go through our /api/media relay.
+let level = store.get('level', false);
+let graph = null;
+function levelGraph() {
+  if (graph) return graph;
+  const ctx = new AudioContext();
+  const source = ctx.createMediaElementSource(audio);
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -24;
+  comp.knee.value = 30;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.003;
+  comp.release.value = 0.25;
+  const makeup = ctx.createGain();
+  makeup.gain.value = 1.4;
+  comp.connect(makeup).connect(ctx.destination);
+  graph = { ctx, source, comp };
+  return graph;
+}
+function wireLevel() {
+  if (!level && !graph) return; // never touched: plain <audio> output
+  const g = levelGraph();
+  g.source.disconnect();
+  g.source.connect(level ? g.comp : g.ctx.destination);
+  if (g.ctx.state === 'suspended') g.ctx.resume().catch(() => {});
+}
+let direct = false; // the attached stream is a cross-origin CDN URL
+function setLevel(on) {
+  level = on;
+  store.set('level', on);
+  wireLevel();
+  if (on && direct && loadedId === current()?.id) { resumeAt = audio.currentTime; const wasPlaying = !audio.paused; load().then(() => { if (!wasPlaying) audio.pause(); }); }
+  paintPlayer();
+}
+
 async function attach({ type, src }) {
   hls?.destroy();
   hls = null;
+  direct = type === 'progressive' && !level;
+  if (type === 'progressive' && level) src = '/api/media?u=' + encodeURIComponent(src);
+  wireLevel();
   if (type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) {
     const Hls = await loadHls();
     hls = new Hls();
@@ -695,8 +734,36 @@ function failed(e) {
   if (index + 1 < queue.length) { index++; load(); } else paintPlayer();
 }
 
+// Sleep timer: a time, or "end" to stop after the current track.
+let sleep = null; // { at: ms timestamp } | { end: true }
+function setSleep(minutes) {
+  sleep = minutes === 'end' ? { end: true } : minutes ? { at: Date.now() + minutes * 60000 } : null;
+  paintSleep();
+  if (sleep) toast(sleep.end ? 'Stopping after this track' : `Stopping in ${minutes} minutes`);
+}
+function paintSleep() {
+  const left = sleep?.at ? Math.max(1, Math.ceil((sleep.at - Date.now()) / 60000)) : 0;
+  const label = !sleep ? 'Sleep' : sleep.end ? 'Sleep: end of track' : `Sleep: ${left} min`;
+  all('[data-act=sleep]').forEach((b) => { b.textContent = label; b.classList.toggle('on', !!sleep); });
+}
+function sleepMenu() {
+  dialog((close) => {
+    const opt = (label, v) => h('li', {}, h('button', { class: 'btn ghost wide', onclick: () => { close(); setSleep(v); } }, label));
+    return h('div', {}, h('h2', {}, 'Sleep timer'),
+      h('ul', { class: 'picker' }, opt('15 minutes', 15), opt('30 minutes', 30), opt('45 minutes', 45), opt('1 hour', 60), opt('End of this track', 'end'), sleep && opt('Turn off', 0)),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Close')));
+  });
+}
+// Checked from timeupdate, which keeps firing while audio plays in the background.
+function checkSleep() {
+  if (!sleep?.at) return;
+  if (Date.now() >= sleep.at) { sleep = null; audio.pause(); toast('Sleep timer: paused'); }
+  paintSleep();
+}
+
 // auto: the track ended by itself, so "repeat one" replays it.
 function advance(auto) {
+  if (auto && sleep?.end) { sleep = null; paintSleep(); return paintPlayer(); }
   const n = nextIndex(index, queue.length, repeat, auto);
   if (n === null) return auto ? queueEnded() : undefined;
   if (n === index) { audio.currentTime = 0; audio.play().catch(() => {}); return; }
@@ -761,6 +828,7 @@ function paintPosition(ms) {
 
 audio.addEventListener('timeupdate', () => {
   if (Date.now() - savedAt > 5000) saveQueue();
+  checkSleep();
   paintPosition(audio.currentTime * 1000);
   if ('mediaSession' in navigator && isFinite(audio.duration)) {
     try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch { /* not supported */ }
@@ -789,6 +857,7 @@ function paintPlayer(loading) {
   all('[data-act=next]').forEach((b) => { b.disabled = index + 1 >= queue.length && repeat !== 'all'; });
   const fav = lib.isFav(track.id);
   all('[data-act=fav]').forEach((b) => { setIcon(b, fav ? 'heartFill' : 'heart'); b.classList.toggle('on', fav); b.setAttribute('aria-pressed', fav); });
+  all('[data-act=level]').forEach((b) => { b.classList.toggle('on', level); b.setAttribute('aria-pressed', level); });
   all('[data-act=autoplay]').forEach((b) => { b.classList.toggle('on', autoplay); b.setAttribute('aria-pressed', autoplay); b.textContent = autoplay ? 'Autoplay on' : 'Autoplay off'; });
   all('[data-act=shuffle]').forEach((b) => { b.classList.toggle('on', shuffle); b.setAttribute('aria-pressed', shuffle); });
   all('[data-act=repeat]').forEach((b) => {
@@ -902,6 +971,8 @@ const ACTIONS = {
   prev: previous,
   shuffle: () => setShuffle(!shuffle),
   autoplay: () => { autoplay = !autoplay; store.set('autoplay', autoplay); paintPlayer(); },
+  sleep: sleepMenu,
+  level: () => setLevel(!level),
   repeat: cycleRepeat,
   queue: toggleQueue,
   fav: () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } },
