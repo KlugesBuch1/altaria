@@ -936,7 +936,9 @@ function setSound(saved) {
 }
 applyRate();
 
-async function attach({ type, src }) {
+// Synchronous whenever it can be (no HLS library left to download), so the next
+// song starts inside the 'ended' event, while the phone still lets the page run.
+function attach({ type, src }) {
   hls?.destroy();
   hls = null;
   direct = type === 'progressive' && !needsGraph();
@@ -944,14 +946,52 @@ async function attach({ type, src }) {
   wireGraph();
   applyRate();
   if (type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) {
-    const Hls = await loadHls();
-    hls = new Hls();
-    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) failed(new Error('Stream failed')); });
-    hls.loadSource(src);
-    hls.attachMedia(audio);
-  } else {
-    audio.src = src;
+    const start = (Hls) => {
+      hls = new Hls();
+      hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) failed(new Error('Stream failed')); });
+      hls.loadSource(src);
+      hls.attachMedia(audio);
+    };
+    if (window.Hls) return start(window.Hls);
+    return loadHls().then(start);
   }
+  audio.src = src;
+}
+
+async function fetchStream(track) {
+  const r = await fetch('/api/stream/' + track.id);
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); throw Object.assign(new Error('Log in first'), { quiet: true }); }
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+
+// The next song's stream is resolved while this one plays. Phones suspend a PWA in
+// the background once audio stops, so a fetch between songs may never finish.
+let prefetched = null; // { id, body, at }
+let prefetching = null;
+function upcoming() {
+  const n = nextIndex(index, queue.length, repeat, true);
+  return n === null || n === index ? null : queue[n];
+}
+function prefetchNext() {
+  const t = upcoming();
+  if (!t && autoplay && repeat === 'off') { extendWithRelated()?.catch(() => {}); return; }
+  if (!t || prefetched?.id === t.id || prefetching === t.id) return;
+  prefetching = t.id;
+  fetchStream(t)
+    .then((body) => {
+      prefetched = { id: t.id, body, at: Date.now() };
+      if (body.type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) loadHls().catch(() => {});
+    })
+    .catch(() => {}) // load() retries normally and reports the error
+    .finally(() => { prefetching = null; });
+}
+function takePrefetched(id) {
+  const p = prefetched;
+  prefetched = null;
+  // Stream URLs are signed and expire; a stale one is fetched again.
+  return p?.id === id && Date.now() - p.at < 10 * 60000 ? p.body : null;
 }
 
 async function load() {
@@ -961,12 +1001,11 @@ async function load() {
   audio.pause();
   paintPlayer(true);
   try {
-    const r = await fetch('/api/stream/' + track.id);
-    const body = await r.json().catch(() => ({}));
-    if (r.status === 401) { showLogin(); return; }
-    if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+    // No await on the prefetched path: attach and play() run in the same task as 'ended'.
+    const body = takePrefetched(track.id) ?? await fetchStream(track);
     if (token !== loadToken) return;
-    await attach(body);
+    const pending = attach(body);
+    if (pending) await pending;
     if (token !== loadToken) return;
     loadedId = track.id;
     if (resumeAt) {
@@ -975,10 +1014,15 @@ async function load() {
       audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true });
     }
     saveQueue();
-    await audio.play().catch((e) => { if (e.name !== 'NotAllowedError') throw e; });
-    lib.recordPlay(track);
+    const blocked = await audio.play().then(() => false, (e) => {
+      if (e.name === 'NotAllowedError') return true;
+      throw e;
+    });
+    // The browser refused to start without a tap. Say so instead of sitting there paused.
+    if (blocked) toast('Tap play to continue');
+    if (!blocked) lib.recordPlay(track);
   } catch (e) {
-    if (token === loadToken) failed(e);
+    if (token === loadToken && !e.quiet) failed(e);
   }
   paintPlayer();
 }
@@ -1027,18 +1071,27 @@ function advance(auto) {
 }
 // When the queue runs out, keep going with tracks SoundCloud lists as related.
 let autoplay = store.get('autoplay', true);
-async function queueEnded() {
+// Called near the end of the last track, so the next one can be prefetched in time.
+let extending = null;
+function extendWithRelated() {
   const last = current();
-  if (!autoplay || !last) return paintPlayer();
-  try {
-    const page = await api(`/tracks/${last.id}/related?limit=20`);
+  if (!autoplay || !last || extending) return extending;
+  extending = api(`/tracks/${last.id}/related?limit=20`).then((page) => {
     const have = new Set(queue.map((t) => t.id));
     const more = (page.collection ?? []).filter((t) => playable(t) && !have.has(t.id));
-    if (!more.length || current() !== last) return paintPlayer();
+    if (!more.length || current() !== last) return false;
     queue.push(...more);
     original?.push(...more);
-    index++;
-    load();
+    saveQueue();
+    paintPlayer();
+    return true;
+  }).finally(() => { extending = null; });
+  return extending;
+}
+async function queueEnded() {
+  if (!autoplay || !current()) return paintPlayer();
+  try {
+    if (await extendWithRelated()) { index++; load(); } else paintPlayer();
   } catch (e) {
     toast(`Autoplay stopped: ${e.message}`);
     paintPlayer();
@@ -1083,6 +1136,7 @@ function paintPosition(ms) {
 
 audio.addEventListener('timeupdate', () => {
   if (Date.now() - savedAt > 5000) saveQueue();
+  if (isFinite(audio.duration) && audio.duration - audio.currentTime < 30) prefetchNext();
   checkSleep();
   paintPosition(audio.currentTime * 1000);
   if ('mediaSession' in navigator && isFinite(audio.duration)) {
