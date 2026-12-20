@@ -47,23 +47,22 @@ It runs on <http://localhost:3000> and starts again after a reboot. To update:
 `git pull`, then run the `docker build` and `docker run` lines again after
 `docker rm -f altaria`. Your library stays in the `altaria-data` volume.
 
-### Windows (Node)
+### Windows (Docker)
 
-In PowerShell:
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
+Git (`winget install Docker.DockerDesktop Git.Git`), start Docker Desktop, then
+in PowerShell:
 
 ```powershell
-winget install OpenJS.NodeJS.LTS Git.Git   # then open a new PowerShell
 git clone https://github.com/KlugesBuch1/altaria.git; cd altaria
-setx ALTARIA_USERS "you:a-long-password"
-$run = New-ScheduledTaskAction -Execute "node" -Argument "server.js" -WorkingDirectory "$PWD"
-Register-ScheduledTask altaria -Action $run -Trigger (New-ScheduledTaskTrigger -AtLogOn)
-Start-ScheduledTask altaria
+docker build -t altaria .
+docker run -d --name altaria --restart unless-stopped -p 3000:3000 `
+  -v altaria-data:/app/data -e ALTARIA_USERS=you:a-long-password altaria
 ```
 
-It runs on <http://localhost:3000> and starts each time you log in, in a
-console window you can minimise (closing it stops altaria). To update:
-`git pull` in the folder, then `Stop-ScheduledTask altaria` and
-`Start-ScheduledTask altaria`. Your library is in the `data` folder.
+It runs on <http://localhost:3000>. To have it start after a reboot, turn on
+"Start Docker Desktop when you sign in" in Docker Desktop's settings. Updating
+works the same as on Linux.
 
 ### HTTPS
 
