@@ -31,17 +31,44 @@ npm test
 
 ## Self-hosting
 
-One Node process, no database, no build step. With Docker:
+One Node process, no database, no build step. Replace `you:a-long-password`
+with your own login (see [Login](#login)).
+
+### Linux (Docker)
 
 ```sh
+git clone https://github.com/KlugesBuch1/altaria.git && cd altaria
 docker build -t altaria .
 docker run -d --name altaria --restart unless-stopped -p 3000:3000 \
   -v altaria-data:/app/data -e ALTARIA_USERS=you:a-long-password altaria
 ```
 
-Or without Docker: `PORT=3000 npm start` under systemd or pm2.
+It runs on <http://localhost:3000> and starts again after a reboot. To update:
+`git pull`, then run the `docker build` and `docker run` lines again after
+`docker rm -f altaria`. Your library stays in the `altaria-data` volume.
 
-Phones only install the PWA over HTTPS (or on `localhost`). The simplest ways:
+### Windows (Node)
+
+In PowerShell:
+
+```powershell
+winget install OpenJS.NodeJS.LTS Git.Git   # then open a new PowerShell
+git clone https://github.com/KlugesBuch1/altaria.git; cd altaria
+setx ALTARIA_USERS "you:a-long-password"
+$run = New-ScheduledTaskAction -Execute "node" -Argument "server.js" -WorkingDirectory "$PWD"
+Register-ScheduledTask altaria -Action $run -Trigger (New-ScheduledTaskTrigger -AtLogOn)
+Start-ScheduledTask altaria
+```
+
+It runs on <http://localhost:3000> and starts each time you log in, in a
+console window you can minimise (closing it stops altaria). To update:
+`git pull` in the folder, then `Stop-ScheduledTask altaria` and
+`Start-ScheduledTask altaria`. Your library is in the `data` folder.
+
+### HTTPS
+
+Phones only install the PWA over HTTPS (or on `localhost`). The simplest ways,
+on either system:
 
 - **Tailscale:** `tailscale serve 3000` gives a private HTTPS address on your
   own devices, with no open ports.
