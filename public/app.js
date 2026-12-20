@@ -6,6 +6,13 @@ import { STYLES, RATE_MIN, RATE_MAX, resolveSound } from './sound.js';
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
 
+// ---------- no zoom, like a native app ----------
+// iOS Safari ignores user-scalable=no, so block pinch there too; desktop: Ctrl+wheel and Ctrl +/-/0.
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault());
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '_', '0'].includes(e.key)) e.preventDefault(); });
+
 // ---------- storage ----------
 const store = {
   get(key, fallback) {
