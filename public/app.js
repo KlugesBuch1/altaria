@@ -1302,14 +1302,15 @@ document.addEventListener('click', (e) => {
 $('#queue-close').addEventListener('click', () => { $('#queue').hidden = true; });
 
 if ('mediaSession' in navigator) {
-  const ms = navigator.mediaSession;
-  ms.setActionHandler('play', toggle);
-  ms.setActionHandler('pause', toggle);
-  ms.setActionHandler('nexttrack', next);
-  ms.setActionHandler('previoustrack', previous);
-  try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; }); } catch { /* not supported */ }
-  // iOS shows ±seconds buttons on the lock screen unless these are cleared; null makes it show prev/next track instead.
-  for (const a of ['seekbackward', 'seekforward']) { try { ms.setActionHandler(a, null); } catch { /* not supported */ } }
+  // iOS drops handlers set before the page is "Now Playing" and shows ±seconds buttons instead, so set them on every start.
+  audio.addEventListener('playing', () => {
+    const ms = navigator.mediaSession;
+    ms.setActionHandler('play', toggle);
+    ms.setActionHandler('pause', toggle);
+    ms.setActionHandler('nexttrack', next);
+    ms.setActionHandler('previoustrack', previous);
+    try { ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; }); } catch { /* not supported */ }
+  });
 }
 
 document.addEventListener('keydown', (e) => {
