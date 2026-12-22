@@ -12,7 +12,7 @@ SoundCloud account needed.
   survives reloads, and autoplays related tracks when it runs out.
 - A full-screen now playing view, a sleep timer and optional volume levelling.
 - Sound styles: nightcore, sped up, slowed, slowed + reverb, daycore, distorted
-  (blown-out bass), or a custom speed with or without keeping the pitch.
+  (sped up, bass boosted and blown out), or a custom speed with or without keeping the pitch.
 - Seven themes: a raw black-and-white default, five dark ones and a light one.
 - Favorites, playlists, history and recent searches, synced through your server
   with an optional login. Export and import as JSON.

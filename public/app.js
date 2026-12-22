@@ -700,7 +700,7 @@ function soundSection() {
       h('label', { class: 'slider' }, h('span', {}, 'Speed'), rate, rateOut),
       h('label', { class: 'check' }, keep, 'Keep original pitch'),
       h('label', { class: 'check' }, verb, 'Reverb'),
-      h('label', { class: 'check' }, dist, 'Distortion (blown-out bass)'),
+      h('label', { class: 'check' }, dist, 'Distortion (bass boosted and blown out)'),
       h('label', { class: 'check' }, lvl, 'Level volume (evens out loud and quiet tracks)')),
     h('p', { class: 'sub' }, 'Reverb, distortion and levelling route the audio through your server and may stop playback on a locked iPhone.'));
 }
@@ -960,10 +960,10 @@ function buildGraph() {
   comp.release.value = 0.25;
   const bass = ctx.createBiquadFilter();
   bass.type = 'lowshelf';
-  bass.frequency.value = 110;
-  bass.gain.value = 18;
+  bass.frequency.value = 200;
+  bass.gain.value = 9;
   const clip = ctx.createWaveShaper();
-  clip.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(4 * (i / 1024 - 1)));
+  clip.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(15 * (i / 1024 - 1)));
   clip.oversample = '4x'; // keeps the crunch from turning into digital fizz
   const verb = ctx.createConvolver();
   verb.buffer = impulse(ctx, 2.8);
@@ -994,7 +994,7 @@ function wireGraph() {
   g.bypass.gain.setTargetAtTime(level ? 0 : 1, t, 0.02);
   g.makeup.gain.setTargetAtTime(level ? 1.4 : 0, t, 0.02);
   g.clean.gain.setTargetAtTime(sound.distort ? 0 : 1, t, 0.05);
-  g.crunch.gain.setTargetAtTime(sound.distort ? 0.5 : 0, t, 0.05); // clipping is loud, so pull it back
+  g.crunch.gain.setTargetAtTime(sound.distort ? 0.4 : 0, t, 0.05); // clipping is loud, so pull it back
   g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
   g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
   if (g.ctx.state === 'suspended') g.ctx.resume().catch(() => {});
