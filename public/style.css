@@ -26,11 +26,11 @@ h2 { font-size: 20px; margin: 0 0 12px; }
 :focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
 
 /* layout */
-.nav { position: fixed; inset: 0 auto 0 0; width: var(--nav-w); background: var(--panel); padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; }
+.nav { position: fixed; inset: 0 auto 0 0; width: var(--nav-w); background: var(--panel); padding: calc(20px + env(safe-area-inset-top)) 12px 20px; display: flex; flex-direction: column; gap: 4px; }
 .nav a { padding: 10px 14px; border-radius: 12px; color: var(--muted); font-weight: 600; }
 .nav a.on { background: var(--wine); color: var(--on-wine); }
 .nav .brand { font-size: 26px; color: var(--cream); padding: 0 14px 16px; }
-main { margin-left: var(--nav-w); padding: 24px 32px 40px; max-width: 1000px; outline: none; }
+main { margin-left: var(--nav-w); padding: calc(24px + env(safe-area-inset-top)) 32px 40px; max-width: 1000px; outline: none; }
 body.has-player main { padding-bottom: calc(var(--player-h) + 40px); }
 
 /* controls */
@@ -88,7 +88,7 @@ select.input { width: auto; padding: 10px 14px; }
 #queue-list { overflow-y: auto; padding: 0 8px 16px; }
 #queue-list li.on .title { color: var(--rose); }
 
-dialog { background: var(--panel); color: var(--cream); border: 1px solid var(--hairline); border-radius: 18px; padding: 22px; width: min(420px, calc(100% - 32px)); }
+dialog { background: var(--panel); color: var(--cream); border: 1px solid var(--hairline); border-radius: 18px; padding: 22px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px - 2 * env(safe-area-inset-top)); }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog .input { margin-bottom: 8px; }
 dialog .actions { justify-content: flex-end; }
@@ -172,7 +172,7 @@ html[data-theme=blackout] {
   --mono: 'Courier New', Courier, monospace;
   --cold: grayscale(1) brightness(.84) contrast(2.1) sepia(.2) hue-rotate(205deg);
   --fade: linear-gradient(#000 35%, rgb(0 0 0 / .3) 72%, transparent);
-  --wide: 1.3; --pad-x: 32px; --pad-top: 24px;
+  --wide: 1.3; --pad-x: 32px; --pad-top: calc(24px + env(safe-area-inset-top));
   color-scheme: dark;
   background: url(/grain.png) #050506;
   min-height: 100%;
@@ -202,7 +202,7 @@ html[data-theme=blackout] :is(.time, .np-times, .when, .slider output, .flash-st
 
 /* navigation */
 html[data-theme=blackout] :is(.nav, .player, .queue, .np) { background: #050506; }
-html[data-theme=blackout] .nav { border-right: 2px solid #FFF; padding: 20px 0; gap: 0; }
+html[data-theme=blackout] .nav { border-right: 2px solid #FFF; padding: calc(20px + env(safe-area-inset-top)) 0 20px; gap: 0; }
 html[data-theme=blackout] .nav a { font: 700 32px/1.1 var(--display); text-transform: uppercase; color: var(--muted); padding: 8px 16px; }
 html[data-theme=blackout] .nav a:is(.on, .brand, :hover) { background: none; color: #FFF; }
 html[data-theme=blackout] .nav a:focus-visible { outline-offset: -4px; }
