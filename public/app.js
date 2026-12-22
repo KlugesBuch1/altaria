@@ -936,17 +936,21 @@ function loadHls() {
 
 // Volume levelling, reverb and distortion run the audio through Web Audio. Browsers silence
 // cross-origin audio there, so while any is on, direct CDN streams go through
-// our /api/media relay. Speed and pitch need none of this: the <audio> element does them.
+// our /api/media relay. Safari also skips Web Audio for the HLS it plays itself, so
+// there the server joins the stream into one file (/api/song).
+// Speed and pitch need none of this: the <audio> element does them.
 let level = store.get('level', false);
 let sound = resolveSound(store.get('sound', null));
 let graph = null;
-const needsGraph = () => level || sound.reverb || sound.distort;
+// Once built, the graph stays attached to the <audio> element for good.
+const needsGraph = () => !!graph || level || sound.reverb || sound.distort;
 
 // Fixed topology; effects are switched by gain values so nothing is rewired mid-song.
 // source → pre ─┬─ compressor → makeup ─┬─ mix ─┬─ clean ─────────────────┬─ post ─┬─ dry ──────────── out
 //               └────── bypass ─────────┘       └─ bass → clip → crunch ──┘        └─ convolver → wet ─ out
 function buildGraph() {
   if (graph) return graph;
+  if (navigator.audioSession) navigator.audioSession.type = 'playback'; // or the iPhone mute switch silences it
   const ctx = new AudioContext();
   const node = (gain) => { const g = ctx.createGain(); g.gain.value = gain; return g; };
   const source = ctx.createMediaElementSource(audio);
@@ -988,7 +992,7 @@ function impulse(ctx, seconds) {
   return buf;
 }
 function wireGraph() {
-  if (!needsGraph() && !graph) return; // never needed: plain <audio> output
+  if (!needsGraph()) return; // never needed: plain <audio> output
   const g = buildGraph();
   const t = g.ctx.currentTime;
   g.bypass.gain.setTargetAtTime(level ? 0 : 1, t, 0.02);
@@ -997,7 +1001,7 @@ function wireGraph() {
   g.crunch.gain.setTargetAtTime(sound.distort ? 0.4 : 0, t, 0.05); // clipping is loud, so pull it back
   g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
   g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
-  if (g.ctx.state === 'suspended') g.ctx.resume().catch(() => {});
+  if (g.ctx.state !== 'running') g.ctx.resume().catch(() => {});
 }
 function applyRate() {
   audio.defaultPlaybackRate = sound.rate; // survives the next src change
@@ -1005,8 +1009,13 @@ function applyRate() {
   audio.preservesPitch = sound.keepPitch;
   audio.webkitPreservesPitch = sound.keepPitch; // older Safari
 }
-let direct = false; // the attached stream is a cross-origin CDN URL
-// Effects just turned on while a direct stream plays: reattach it through the relay.
+// iPhones only start Web Audio from inside a tap, and stop it again after a call.
+document.addEventListener('click', wireGraph, true);
+
+const nativeHls = (type) => type === 'hls' && !!audio.canPlayType('application/vnd.apple.mpegurl');
+const songUrl = (src) => src.replace('/api/hls?', '/api/song?');
+let direct = false; // the attached stream cannot go through Web Audio
+// Effects just turned on while a direct stream plays: reattach it through the server.
 function effectsChanged() {
   wireGraph();
   if (needsGraph() && direct && loadedId === current()?.id) {
@@ -1035,11 +1044,12 @@ applyRate();
 function attach({ type, src }) {
   hls?.destroy();
   hls = null;
-  direct = type === 'progressive' && !needsGraph();
+  direct = !needsGraph() && (type === 'progressive' || nativeHls(type));
   if (type === 'progressive' && needsGraph()) src = '/api/media?u=' + encodeURIComponent(src);
+  if (nativeHls(type) && needsGraph()) src = songUrl(src);
   wireGraph();
   applyRate();
-  if (type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) {
+  if (type === 'hls' && !nativeHls(type)) {
     const start = (Hls) => {
       hls = new Hls();
       hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) failed(new Error('Stream failed')); });
@@ -1076,7 +1086,9 @@ function prefetchNext() {
   fetchStream(t)
     .then((body) => {
       prefetched = { id: t.id, body, at: Date.now() };
-      if (body.type === 'hls' && !audio.canPlayType('application/vnd.apple.mpegurl')) loadHls().catch(() => {});
+      if (body.type === 'hls' && !nativeHls(body.type)) loadHls().catch(() => {});
+      // Joining takes the server a moment, so have it ready before this song ends.
+      if (nativeHls(body.type) && needsGraph()) fetch(songUrl(body.src), { method: 'HEAD' }).catch(() => {});
     })
     .catch(() => {}) // load() retries normally and reports the error
     .finally(() => { prefetching = null; });

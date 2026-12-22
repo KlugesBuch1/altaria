@@ -7,12 +7,15 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { cleanLibrary } from './public/library.js';
+import { toM4a } from './m4a.js';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const TIMEOUT = 20000;
 const BODY_LIMIT = 10 * 1024 * 1024;
+const SONG_MAX_SECONDS = 3600; // shortcut: songs are joined in memory, write them to disk to allow longer sets
+const SONG_CACHE = 3;
 const SESSION_DAYS = 365;
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = {
@@ -192,6 +195,50 @@ export function createApp({
     return { status: 422, body: { error: 'This track cannot be played' } };
   }
 
+  // HLS playlist URL -> the whole song as one .m4a. Players ask for a file in several
+  // ranges, so the last few are kept.
+  const songs = new Map();
+  function joinedSong(url) {
+    if (!songs.has(url)) {
+      if (songs.size >= SONG_CACHE) songs.delete(songs.keys().next().value);
+      const song = joinSong(url);
+      songs.set(url, song);
+      song.catch(() => songs.delete(url));
+    }
+    return songs.get(url);
+  }
+  async function joinSong(url) {
+    const bytes = async (ref) => {
+      const target = new URL(ref, url).href;
+      if (!isMediaUrl(target, testHost)) throw new Error('Not a SoundCloud media URL');
+      const r = await get(target);
+      if (!r.ok) throw new Error(`CDN returned HTTP ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    };
+    const list = (await bytes(url)).toString('utf8');
+    const seconds = [...list.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0);
+    if (seconds > SONG_MAX_SECONDS) throw new Error('Too long to join');
+    const init = /^#EXT-X-MAP:.*URI="([^"]+)"/m.exec(list)?.[1];
+    if (!init) throw new Error('Not an MP4 stream');
+    const refs = list.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    const parts = [];
+    for (let i = 0; i < refs.length; i += 8) parts.push(...await Promise.all(refs.slice(i, i + 8).map(bytes)));
+    return toM4a(await bytes(init), parts);
+  }
+
+  // Safari only plays files from servers that answer range requests.
+  function sendRange(req, res, buf, type) {
+    const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
+    const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+    const ranged = !!(from || to);
+    const start = from ? Number(from) : to ? Math.max(0, buf.length - Number(to)) : 0;
+    const end = from && to ? Math.min(Number(to), buf.length - 1) : buf.length - 1;
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${buf.length}` }); return res.end(); }
+    if (ranged) headers['Content-Range'] = `bytes ${start}-${end}/${buf.length}`;
+    res.writeHead(ranged ? 206 : 200, { ...headers, 'Content-Length': end - start + 1 });
+    res.end(req.method === 'HEAD' ? undefined : buf.subarray(start, end + 1));
+  }
+
   const json = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
@@ -262,6 +309,18 @@ export function createApp({
     const stream = p.match(/^\/api\/stream\/(\d+)$/);
     if (stream) { const { status, body } = await resolveStream(stream[1]); return json(res, status, body); }
 
+    if (p === '/api/song') {
+      const target = url.searchParams.get('u');
+      if (!isMediaUrl(target, testHost)) return json(res, 400, { error: 'Not a SoundCloud media URL' });
+      let song;
+      try { song = await joinedSong(target); } catch (e) {
+        // Playing without effects beats not playing.
+        console.warn(`Could not join a song: ${e.message}`);
+        res.writeHead(302, { Location: '/api/hls?u=' + encodeURIComponent(target) });
+        return res.end();
+      }
+      return sendRange(req, res, song, 'audio/mp4');
+    }
     if (p === '/api/hls' || p === '/api/media') {
       const target = url.searchParams.get('u');
       if (!isMediaUrl(target, testHost)) return json(res, 400, { error: 'Not a SoundCloud media URL' });

@@ -116,6 +116,9 @@ the app:
   SoundCloud's own CDN hosts. With volume levelling on, direct streams go
   through `/api/media` too, because browsers silence cross-origin audio in
   Web Audio.
+- `/api/song` joins an HLS stream into one `.m4a` when reverb, distortion or
+  levelling is on, because Safari (and every iPhone browser) skips Web Audio for
+  HLS. Songs over an hour play without effects there.
 - `/api/resolve` turns a SoundCloud link into a track, playlist or profile,
   following `on.soundcloud.com` short links. Only SoundCloud hosts are accepted.
 - `/api/library`, `/api/login` and `/api/session` store each user's library.
