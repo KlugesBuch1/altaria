@@ -1,4 +1,4 @@
-// altaria web: SoundCloud search, charts, a local library and one player.
+// altaria web: SoundCloud search, a local library and one player.
 import { cleanLibrary, mergeLibrary, HISTORY_LIMIT } from './library.js';
 import { shuffleFrom, nextIndex, move } from './queue.js';
 import { STYLES, RATE_MIN, RATE_MAX, resolveSound } from './sound.js';
@@ -424,9 +424,6 @@ async function openLink(text) {
 }
 
 // ---------- views ----------
-const GENRES = ['all-music', 'electronic', 'house', 'techno', 'deephouse', 'drumbass', 'dubstep', 'ambient',
-  'hiphoprap', 'rbsoul', 'pop', 'rock', 'alternativerock', 'indie', 'metal', 'jazzblues', 'classical', 'folksingersongwriter'];
-
 async function paged(path, render, container, parse = (x) => x) {
   const seen = new Set();
   const more = h('button', { class: 'btn ghost wide' }, 'Load more');
@@ -502,36 +499,6 @@ async function searchView(params, main) {
     }
   }, list);
   main.append(more);
-}
-
-// Blackout's Browse header. The cover is filled in once the chart loads; it and the stamp are decorative.
-function flashHeader(title) {
-  const d = new Date();
-  const two = (n) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-  return h('header', { class: 'flash' },
-    h('div', { class: 'torn' }),
-    h('span', { class: 'flash-stamp', 'aria-hidden': 'true' }, stamp),
-    h('h1', {}, title));
-}
-
-async function browseView(params, main) {
-  const kind = params.get('kind') ?? 'trending';
-  const genre = params.get('genre') ?? 'all-music';
-  const go = (k, g) => { location.hash = `#/browse?kind=${k}&genre=${g}`; };
-  const select = h('select', { class: 'input', 'aria-label': 'Genre', onchange: (e) => go(kind, e.target.value) },
-    GENRES.map((g) => h('option', { value: g, selected: g === genre }, g === 'all-music' ? 'All music' : g)));
-  main.replaceChildren(isBlackout() ? flashHeader('Browse') : h('h1', {}, 'Browse'),
-    h('div', { class: 'toolbar' },
-      h('div', { class: 'tabs' }, ['trending', 'top'].map((k) => h('a', { href: `#/browse?kind=${k}&genre=${genre}`, class: k === kind ? 'on' : '' }, k === 'top' ? 'Top 50' : 'New & hot'))),
-      select),
-    spinner());
-  try {
-    const page = await api(`/charts?kind=${kind}&genre=soundcloud:genres:${genre}&limit=50`);
-    const tracks = (page.collection ?? []).map((e) => e.track).filter(Boolean);
-    if (tracks[0]) $('.flash .torn', main)?.replaceWith(torn(tracks[0].id, art(tracks[0])));
-    main.lastChild.replaceWith(tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'No chart for this genre.'));
-  } catch (e) { main.lastChild.replaceWith(errorBox(e, route)); }
 }
 
 async function playlistView(id, main) {
@@ -635,7 +602,7 @@ function localPlaylistView(id, main) {
         if (!confirm(`Delete “${pl.name}”? This cannot be undone.`)) return;
         lib.playlists = lib.playlists.filter((p) => p !== pl); lib.save('playlists'); location.hash = '#/library?tab=playlists';
       } }, 'Delete')], pl.id),
-    pl.tracks.length ? trackList(pl.tracks, remove) : h('div', { class: 'empty' }, 'Add tracks with + from search, browse or favorites.'));
+    pl.tracks.length ? trackList(pl.tracks, remove) : h('div', { class: 'empty' }, 'Add tracks with + from search or favorites.'));
 }
 
 // ---------- backup file ----------
@@ -877,7 +844,6 @@ async function route() {
   // user moved on writes into a detached element instead of the current page.
   const view = h('div', { class: 'view' });
   main.replaceChildren(view);
-  if (name === 'browse') return browseView(params, view);
   if (name === 'library') return libraryView(params, view);
   if (name === 'playlist') return playlistView(id, view);
   if (name === 'user') return userView(id, params, view);
