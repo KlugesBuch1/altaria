@@ -9,6 +9,8 @@ Ad-free SoundCloud listening as a self-hostable, installable web app (PWA). No S
 - A full-screen now playing view, a sleep timer and optional volume levelling.
 - Sound styles: nightcore, sped up, slowed, slowed + reverb, daycore, distorted, low quality, or a custom speed with or without keeping the pitch.
 - Seven themes: a raw black-and-white default, five dark ones and a light one.
+- Download a song the way it sounds: untouched, or as a WAV with the current sound style applied (up to 20 minutes long).
+- A Similar tab with songs like the one playing, also in every track's menu.
 - Favorites, playlists, history and recent searches, synced through your server with an optional login. Export and import as JSON.
 - Import a SoundCloud profile's public likes, playlists, albums and liked playlists.
 
@@ -103,7 +105,7 @@ SoundCloud's `api-v2` does not allow calls from other websites, and the client i
 - `/api/v2/*` forwards a GET to api-v2 with the client id added. A 401 rediscovers the id once and retries.
 - `/api/stream/:id` picks the best stream (full before preview, progressive, then AAC HLS) and resolves it just before playback.
 - `/api/hls` and `/api/media` relay HLS playlists and segments, only from SoundCloud's own CDN hosts. With volume levelling on, direct streams go through `/api/media` too, because browsers silence cross-origin audio in Web Audio.
-- `/api/song` joins an HLS stream into one `.m4a` when reverb, distortion, low quality or levelling is on, because Safari (and every iPhone browser) skips Web Audio for HLS. Songs over an hour play without effects there.
+- `/api/song` joins an HLS stream into one `.m4a` when reverb, distortion, low quality or levelling is on, because Safari (and every iPhone browser) skips Web Audio for HLS. Downloads use it too. Songs over an hour play without effects there.
 - `/api/resolve` turns a SoundCloud link into a track, playlist or profile, following `on.soundcloud.com` short links. Only SoundCloud hosts are accepted.
 - `/api/library`, `/api/login` and `/api/session` store each user's library.
 
