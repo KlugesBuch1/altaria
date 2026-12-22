@@ -1,13 +1,14 @@
-// Sound styles: playback speed, whether pitch follows the speed, reverb, and distortion.
+// Sound styles: playback speed, whether pitch follows the speed, reverb, distortion, and lofi (a tiny, muffled bad rip).
 // Nightcore and slowed edits change pitch with speed, so presets turn pitch-keeping off.
 export const STYLES = [
-  { id: 'normal', label: 'Normal', rate: 1, keepPitch: true, reverb: false, distort: false },
-  { id: 'nightcore', label: 'Nightcore', rate: 1.25, keepPitch: false, reverb: false, distort: false },
-  { id: 'spedup', label: 'Sped up', rate: 1.15, keepPitch: false, reverb: false, distort: false },
-  { id: 'slowed', label: 'Slowed', rate: 0.85, keepPitch: false, reverb: false, distort: false },
-  { id: 'slowedreverb', label: 'Slowed + reverb', rate: 0.8, keepPitch: false, reverb: true, distort: false },
-  { id: 'daycore', label: 'Daycore', rate: 0.75, keepPitch: false, reverb: false, distort: false },
-  { id: 'distorted', label: 'Distorted', rate: 1.15, keepPitch: false, reverb: false, distort: true },
+  { id: 'normal', label: 'Normal', rate: 1, keepPitch: true, reverb: false, distort: false, lofi: false },
+  { id: 'nightcore', label: 'Nightcore', rate: 1.25, keepPitch: false, reverb: false, distort: false, lofi: false },
+  { id: 'spedup', label: 'Sped up', rate: 1.15, keepPitch: false, reverb: false, distort: false, lofi: false },
+  { id: 'slowed', label: 'Slowed', rate: 0.85, keepPitch: false, reverb: false, distort: false, lofi: false },
+  { id: 'slowedreverb', label: 'Slowed + reverb', rate: 0.8, keepPitch: false, reverb: true, distort: false, lofi: false },
+  { id: 'daycore', label: 'Daycore', rate: 0.75, keepPitch: false, reverb: false, distort: false, lofi: false },
+  { id: 'distorted', label: 'Distorted', rate: 1.15, keepPitch: false, reverb: false, distort: true, lofi: false },
+  { id: 'lowquality', label: 'Low quality', rate: 1.05, keepPitch: false, reverb: false, distort: false, lofi: true },
 ];
 export const RATE_MIN = 0.5;
 export const RATE_MAX = 1.5;
@@ -25,5 +26,6 @@ export function resolveSound(saved) {
     keepPitch: saved.keepPitch !== false,
     reverb: !!saved.reverb,
     distort: !!saved.distort,
+    lofi: !!saved.lofi,
   };
 }

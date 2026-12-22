@@ -673,12 +673,14 @@ function soundSection() {
   const keep = h('input', { type: 'checkbox', checked: sound.keepPitch });
   const verb = h('input', { type: 'checkbox', checked: sound.reverb });
   const dist = h('input', { type: 'checkbox', checked: sound.distort });
+  const lofi = h('input', { type: 'checkbox', checked: sound.lofi });
   const lvl = h('input', { type: 'checkbox', checked: level });
-  const custom = () => setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked, distort: dist.checked });
+  const custom = () => setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked, distort: dist.checked, lofi: lofi.checked });
   rate.addEventListener('input', custom);
   keep.addEventListener('change', custom);
   verb.addEventListener('change', custom);
   dist.addEventListener('change', custom);
+  lofi.addEventListener('change', custom);
   lvl.addEventListener('change', () => setLevel(lvl.checked));
   const styles = h('div', { class: 'styles', role: 'radiogroup', 'aria-label': 'Sound style' });
   const paintStyles = () => styles.replaceChildren(...[...STYLES, { id: 'custom', label: 'Custom' }].map((st) =>
@@ -687,7 +689,7 @@ function soundSection() {
       setSound({ style: st.id });
     } }, st.rate && st.rate !== 1 ? `${st.label} · ${st.rate}×` : st.label)));
   syncSettings = () => {
-    rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb; dist.checked = sound.distort;
+    rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb; dist.checked = sound.distort; lofi.checked = sound.lofi;
     rateOut.textContent = `${sound.rate.toFixed(2)}×`;
     paintStyles();
   };
@@ -701,8 +703,9 @@ function soundSection() {
       h('label', { class: 'check' }, keep, 'Keep original pitch'),
       h('label', { class: 'check' }, verb, 'Reverb'),
       h('label', { class: 'check' }, dist, 'Distortion (bass boosted and blown out)'),
+      h('label', { class: 'check' }, lofi, 'Low quality (muffled, like a bad rip)'),
       h('label', { class: 'check' }, lvl, 'Level volume (evens out loud and quiet tracks)')),
-    h('p', { class: 'sub' }, 'Reverb, distortion and levelling route the audio through your server and may stop playback on a locked iPhone.'));
+    h('p', { class: 'sub' }, 'Reverb, distortion, low quality and levelling route the audio through your server and may stop playback on a locked iPhone.'));
 }
 
 function soundMenu() {
@@ -934,7 +937,7 @@ function loadHls() {
   return hlsLib;
 }
 
-// Volume levelling, reverb and distortion run the audio through Web Audio. Browsers silence
+// Volume levelling, reverb, distortion and low quality run the audio through Web Audio. Browsers silence
 // cross-origin audio there, so while any is on, direct CDN streams go through
 // our /api/media relay. Safari also skips Web Audio for the HLS it plays itself, so
 // there the server joins the stream into one file (/api/song).
@@ -943,11 +946,13 @@ let level = store.get('level', false);
 let sound = resolveSound(store.get('sound', null));
 let graph = null;
 // Once built, the graph stays attached to the <audio> element for good.
-const needsGraph = () => !!graph || level || sound.reverb || sound.distort;
+const needsGraph = () => !!graph || level || sound.reverb || sound.distort || sound.lofi;
 
 // Fixed topology; effects are switched by gain values so nothing is rewired mid-song.
-// source → pre ─┬─ compressor → makeup ─┬─ mix ─┬─ clean ─────────────────┬─ post ─┬─ dry ──────────── out
-//               └────── bypass ─────────┘       └─ bass → clip → crunch ──┘        └─ convolver → wet ─ out
+// source → pre ─┬─ compressor → makeup ─┬─ mix ─┬─ clean ─────────────────┬─ tone
+//               └────── bypass ─────────┘       └─ bass → clip → crunch ──┘
+// tone ─┬─ full ──────────────────┬─ post ─┬─ dry ──────────── out
+//       └─ muffle → grit → lofi ──┘        └─ convolver → wet ─ out
 function buildGraph() {
   if (graph) return graph;
   if (navigator.audioSession) navigator.audioSession.type = 'playback'; // or the iPhone mute switch silences it
@@ -955,7 +960,7 @@ function buildGraph() {
   const node = (gain) => { const g = ctx.createGain(); g.gain.value = gain; return g; };
   const source = ctx.createMediaElementSource(audio);
   const pre = node(1), bypass = node(1), makeup = node(0), post = node(1), dry = node(1), wet = node(0);
-  const mix = node(1), clean = node(1), crunch = node(0);
+  const mix = node(1), clean = node(1), crunch = node(0), tone = node(1), full = node(1), lofi = node(0);
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -24;
   comp.knee.value = 30;
@@ -969,17 +974,36 @@ function buildGraph() {
   const clip = ctx.createWaveShaper();
   clip.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(15 * (i / 1024 - 1)));
   clip.oversample = '4x'; // keeps the crunch from turning into digital fizz
+  const muffle = ctx.createConvolver();
+  muffle.normalize = false;
+  muffle.buffer = brickwall(ctx, 3400);
+  const grit = ctx.createWaveShaper(); // twice as loud, so only the loud parts break up
+  grit.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(2 * (i / 1024 - 1)));
   const verb = ctx.createConvolver();
   verb.buffer = impulse(ctx, 2.8);
   source.connect(pre);
   pre.connect(comp).connect(makeup).connect(mix);
   pre.connect(bypass).connect(mix);
-  mix.connect(clean).connect(post);
-  mix.connect(bass).connect(clip).connect(crunch).connect(post);
+  mix.connect(clean).connect(tone);
+  mix.connect(bass).connect(clip).connect(crunch).connect(tone);
+  tone.connect(full).connect(post);
+  tone.connect(muffle).connect(grit).connect(lofi).connect(post);
   post.connect(dry).connect(ctx.destination);
   post.connect(verb).connect(wet).connect(ctx.destination);
-  graph = { ctx, bypass, makeup, clean, crunch, dry, wet };
+  graph = { ctx, bypass, makeup, clean, crunch, full, lofi, dry, wet };
   return graph;
+}
+// Cuts everything above `hz` dead, which is what makes a bad rip sound bad; a normal
+// lowpass only sounds dull. A Blackman-windowed sinc.
+function brickwall(ctx, hz) {
+  const len = 1023, mid = (len - 1) / 2, fc = hz / ctx.sampleRate;
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    const x = i - mid, w = 0.42 + 0.5 * Math.cos(Math.PI * x / mid) + 0.08 * Math.cos(2 * Math.PI * x / mid);
+    data[i] = (x ? Math.sin(2 * Math.PI * fc * x) / (Math.PI * x) : 2 * fc) * w;
+  }
+  return buf;
 }
 // A synthetic room: stereo noise with an exponential tail.
 function impulse(ctx, seconds) {
@@ -999,6 +1023,8 @@ function wireGraph() {
   g.makeup.gain.setTargetAtTime(level ? 1.4 : 0, t, 0.02);
   g.clean.gain.setTargetAtTime(sound.distort ? 0 : 1, t, 0.05);
   g.crunch.gain.setTargetAtTime(sound.distort ? 0.4 : 0, t, 0.05); // clipping is loud, so pull it back
+  g.full.gain.setTargetAtTime(sound.lofi ? 0 : 1, t, 0.05);
+  g.lofi.gain.setTargetAtTime(sound.lofi ? 0.8 : 0, t, 0.05);
   g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
   g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
   if (g.ctx.state !== 'running') g.ctx.resume().catch(() => {});
