@@ -326,10 +326,10 @@ html[data-theme=blackout] .np-art { display: none; }
 html[data-theme=blackout] .np .torn { position: relative; flex: none; width: 100vw; height: var(--cover-h); margin: 0 calc(50% - 50vw); }
 html[data-theme=blackout] .np-meta { position: relative; z-index: 2; }
 html[data-theme=blackout] .np-meta .title { font-size: clamp(64px, 21vw, 150px); margin-top: calc(-12px - (var(--lines, 1) - .3) * 1.1em); margin-bottom: .15em; }
-html[data-theme=blackout] .np-meta a.sub { display: inline-flex; align-items: center; min-height: 44px; max-width: calc(100% - 108px); overflow-wrap: anywhere; color: #FFF; font-weight: 700; }
+html[data-theme=blackout] .np-meta a.sub { display: inline-flex; align-items: center; min-height: 44px; max-width: calc(100% - 160px); overflow-wrap: anywhere; color: #FFF; font-weight: 700; }
 html[data-theme=blackout] .np-times { margin-top: -12px; font-size: 15px; color: #FFF; }
 html[data-theme=blackout] .np-controls { width: 100%; max-width: 480px; }
-/* favorite and queue sit at the right end of the artist line */
+/* favorite, download and queue sit at the right end of the artist line */
 html[data-theme=blackout] .np-inner > :is(.seek, .np-times, .np-controls, .np-styles, .np-chips) { order: 1; }
 html[data-theme=blackout] .np-extra { position: relative; z-index: 2; margin: -56px 0 0 auto; gap: 8px; }
 html[data-theme=blackout] .icon.play.huge { width: 104px; height: 64px; }
