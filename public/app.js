@@ -198,6 +198,7 @@ function h(tag, props = {}, ...children) {
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) if (c != null && c !== false) el.append(c);
+  if (tag === 'h1') el.dataset.text = el.textContent; // Blackout draws page titles from this, with one slice out of place
   return el;
 }
 const img = (src, cls = 'art') => src ? h('img', { class: cls, src, alt: '', loading: 'lazy' }) : h('div', { class: cls + ' blank' });
@@ -247,7 +248,7 @@ function trackMenu(track) {
 
 function trackRow(track, list, index, extra) {
   const ok = playable(track);
-  return h('li', { class: 'row' + (ok ? '' : ' disabled') },
+  return h('li', { class: 'row' + (ok ? '' : ' disabled') + (track.id === current()?.id ? ' playing' : ''), 'data-track': track.id },
     h('button', { class: 'row-main', disabled: !ok, onclick: () => play(list, index) },
       img(art(track, 't120x120')),
       h('div', { class: 'meta' },
@@ -264,8 +265,64 @@ function cardRow(image, title, sub, href) {
   return h('li', { class: 'row' }, h('a', { class: 'row-main', href }, img(image), h('div', { class: 'meta' }, h('div', { class: 'title' }, title), h('div', { class: 'sub' }, sub))));
 }
 
-function header(title, sub, image, actions = []) {
-  return h('header', { class: 'hero' }, image !== undefined && img(image, 'hero-art'),
+// ---------- Blackout's broken covers ----------
+// Layers of the same picture: slices pushed sideways, strips dragged into streaks, a torn line of tape.
+// The seed decides every cut, so a cover always breaks the same way. data-from is the damage level (1-3)
+// a layer shows up at; style.css does the rest. Pixels are never read, so cross-origin artwork is fine.
+function tornLayers(seed, image, leakFrom = 3) {
+  let n = 2166136261;
+  for (const c of String(seed)) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  const random = () => { // mulberry32
+    n = (n + 0x6D2B79F5) | 0;
+    let t = Math.imul(n ^ (n >>> 15), 1 | n);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const between = (a, b) => Math.round((a + random() * (b - a)) * 10) / 10;
+  const side = () => (random() < 0.5 ? -1 : 1);
+  const shuffled = (list) => list.map((x) => [random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+  const src = image ?? '/wall.png';
+  const url = (u) => `url(${JSON.stringify(u)})`;
+  const layer = (cls, from, style) => h('i', { class: cls, 'data-from': from, style });
+  const band = (top, height, left = 0, right = 0) => `clip-path:inset(${top}% ${right}% ${Math.max(0, 100 - top - height)}% ${left}%);`;
+
+  // Eight bands down the part of the picture that is not faded out. Two next to each other stay whole so it can be recognised.
+  const whole = 1 + Math.floor(random() * 3);
+  const free = shuffled([0, 1, 2, 3, 4, 5, 6, 7].filter((i) => i < whole || i > whole + 1));
+  const place = () => (free.pop() ?? between(0, 6)) * 10; // the worst damage goes anywhere, but in thin pieces
+  const cut = (from, tallest = 12) => {
+    const part = random() < 0.4 ? between(25, 60) : 0; // some cuts only reach part of the way across
+    const [left, right] = random() < 0.5 ? [part, 0] : [0, part];
+    return layer('cut', from, band(place() + between(0, 4), between(2, tallest), left, right) +
+      `--dx:${side() * between(4, 13)}vw;` + (random() < 0.35 ? `background-image:${url(artworkAt(src, 'badge'))};image-rendering:pixelated;` : ''));
+  };
+  const streak = (from) => layer('streak', from, band(place() + between(0, 5), between(1.5, 5), ...(random() < 0.5 ? [between(0, 55), 0] : [0, between(0, 45)])) +
+    `background-position:${between(15, 85)}% 0;`);
+  // Ink running down: one thin row of the picture pulled downwards, each column to its own length.
+  const run = (from) => {
+    const top = between(56, 66), points = [`0 ${top}%`, `100% ${top}%`];
+    for (let x = 100; x > 0;) {
+      const next = Math.max(0, x - between(0.8, 7)), y = random() < 0.35 ? top : between(top + 4, 100);
+      points.push(`${x}% ${y}%`, `${next}% ${y}%`);
+      x = next;
+    }
+    return layer('run', from, `clip-path:polygon(${points.join()});background-position:0 ${between(35, 65)}%;`);
+  };
+  const colours = shuffled(['42 60 255', '216 27 196', '150 12 28']);
+  const leak = (from, i) => layer('leak', from, band([0, 6, 7][i] * 10 + between(0, 9), between(0.8, 3.2), ...(random() < 0.5 ? [between(35, 70), 0] : [0, between(35, 70)])) +
+    `--tint:${colours[i]};--dx:${side() * between(10, 24)}vw;`);
+
+  return [
+    h('div', { class: 'cold', style: `--src:${url(src)}` }, h('i'), run(2), cut(1), cut(1), cut(2), cut(2), streak(2), streak(2), cut(3, 6), cut(3, 6), cut(3, 6), cut(3, 4), streak(3)),
+    h('div', { style: `--src:${url(src)}` }, leak(leakFrom, 0), leak(3, 1), leak(3, 2)),
+    h('b', { style: `top:${between(9, 50)}%;background-position-x:${between(0, 780)}px` }),
+  ];
+}
+const torn = (seed, image) => h('div', { class: 'torn', 'data-damage': 2, 'aria-hidden': 'true' }, tornLayers(seed, image, 2));
+
+function header(title, sub, image, actions = [], seed = title) {
+  requestAnimationFrame(fitTitles); // once the caller has put it on the page
+  return h('header', { class: 'hero' }, isBlackout() ? torn(seed, image) : image !== undefined && img(image, 'hero-art'),
     h('div', {}, h('h1', {}, title), sub && h('p', { class: 'sub' }, sub), h('div', { class: 'actions' }, actions)));
 }
 
@@ -417,13 +474,24 @@ async function searchView(params, main) {
   main.append(more);
 }
 
+// Blackout's Browse header. The cover is filled in once the chart loads; it and the stamp are decorative.
+function flashHeader(title) {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return h('header', { class: 'flash' },
+    h('div', { class: 'torn' }),
+    h('span', { class: 'flash-stamp', 'aria-hidden': 'true' }, stamp),
+    h('h1', {}, title));
+}
+
 async function browseView(params, main) {
   const kind = params.get('kind') ?? 'trending';
   const genre = params.get('genre') ?? 'all-music';
   const go = (k, g) => { location.hash = `#/browse?kind=${k}&genre=${g}`; };
   const select = h('select', { class: 'input', 'aria-label': 'Genre', onchange: (e) => go(kind, e.target.value) },
     GENRES.map((g) => h('option', { value: g, selected: g === genre }, g === 'all-music' ? 'All music' : g)));
-  main.replaceChildren(h('h1', {}, 'Browse'),
+  main.replaceChildren(isBlackout() ? flashHeader('Browse') : h('h1', {}, 'Browse'),
     h('div', { class: 'toolbar' },
       h('div', { class: 'tabs' }, ['trending', 'top'].map((k) => h('a', { href: `#/browse?kind=${k}&genre=${genre}`, class: k === kind ? 'on' : '' }, k === 'top' ? 'Top 50' : 'New & hot'))),
       select),
@@ -431,6 +499,7 @@ async function browseView(params, main) {
   try {
     const page = await api(`/charts?kind=${kind}&genre=soundcloud:genres:${genre}&limit=50`);
     const tracks = (page.collection ?? []).map((e) => e.track).filter(Boolean);
+    if (tracks[0]) $('.flash .torn', main)?.replaceWith(torn(tracks[0].id, art(tracks[0])));
     main.lastChild.replaceWith(tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'No chart for this genre.'));
   } catch (e) { main.lastChild.replaceWith(errorBox(e, route)); }
 }
@@ -442,12 +511,12 @@ async function playlistView(id, main) {
     const tracks = await hydrate(p.tracks ?? []);
     main.replaceChildren(
       header(p.title, `${artist(p)} · ${tracks.length} tracks · ${fmt(tracks.reduce((a, t) => a + (t.duration || 0), 0))}`, art(p),
-        [h('button', { class: 'btn', onclick: () => play(tracks, 0) }, 'Play'),
+        [h('button', { class: 'btn play', onclick: () => play(tracks, 0) }, 'Play'),
          h('button', { class: 'btn ghost', onclick: async () => {
            const pl = await newPlaylist(); if (!pl) return;
            pl.tracks = tracks.map(slim); lib.save('playlists'); toast(`Saved as ${pl.name}`);
          } }, 'Save copy'),
-         p.user && h('a', { class: 'btn ghost', href: `#/user/${p.user.id}` }, artist(p))]),
+         p.user && h('a', { class: 'btn ghost', href: `#/user/${p.user.id}` }, artist(p))], p.id),
       trackList(tracks));
   } catch (e) { main.replaceChildren(errorBox(e, route)); }
 }
@@ -459,10 +528,10 @@ async function userView(id, params, main) {
     const u = await api(`/users/${id}`);
     const list = h('ol', { class: 'list' });
     const tracks = [];
-    const playAll = h('button', { class: 'btn', onclick: () => play(tracks, 0) }, 'Play');
+    const playAll = h('button', { class: 'btn play', onclick: () => play(tracks, 0) }, 'Play');
     const tabs = h('div', { class: 'tabs' }, [['tracks', 'Tracks'], ['playlists', 'Playlists'], ['albums', 'Albums'], ['reposts', 'Reposts']].map(([k, label]) =>
       h('a', { href: `#/user/${id}?tab=${k}`, class: k === tab ? 'on' : '' }, label)));
-    main.replaceChildren(header(u.username, `${count(u.followers_count)} followers · ${u.track_count ?? 0} tracks`, artworkAt(u.avatar_url), [playAll]), tabs, list);
+    main.replaceChildren(header(u.username, `${count(u.followers_count)} followers · ${u.track_count ?? 0} tracks`, artworkAt(u.avatar_url), [playAll], u.id), tabs, list);
     const addTracks = (items) => {
       const start = tracks.length;
       tracks.push(...items);
@@ -501,7 +570,7 @@ function libraryView(params, main) {
     const tracks = lib.favorites.map((f) => f.track);
     main.append(h('div', { class: 'toolbar' },
       h('span', { class: 'sub' }, `${tracks.length} tracks`),
-      tracks.length > 0 && h('button', { class: 'btn', onclick: () => play(tracks, 0) }, 'Play'),
+      tracks.length > 0 && h('button', { class: 'btn play', onclick: () => play(tracks, 0) }, 'Play'),
       h('button', { class: 'btn ghost', onclick: importDialog }, 'Import from SoundCloud')));
     main.append(tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'Tap ♡ on any track, or import the public likes of a SoundCloud profile.'));
   } else if (tab === 'playlists') {
@@ -530,12 +599,12 @@ function localPlaylistView(id, main) {
   } }, '✕');
   main.replaceChildren(
     header(pl.name, `${pl.tracks.length} tracks`, pl.tracks[0] ? art(pl.tracks[0]) : null, [
-      pl.tracks.length > 0 && h('button', { class: 'btn', onclick: () => play(pl.tracks, 0) }, 'Play'),
+      pl.tracks.length > 0 && h('button', { class: 'btn play', onclick: () => play(pl.tracks, 0) }, 'Play'),
       h('button', { class: 'btn ghost', onclick: async () => { const n = await prompt('Rename playlist', pl.name); if (n) { pl.name = n; lib.save('playlists'); route(); } } }, 'Rename'),
       h('button', { class: 'btn ghost', onclick: () => {
         if (!confirm(`Delete “${pl.name}”? This cannot be undone.`)) return;
         lib.playlists = lib.playlists.filter((p) => p !== pl); lib.save('playlists'); location.hash = '#/library?tab=playlists';
-      } }, 'Delete')]),
+      } }, 'Delete')], pl.id),
     pl.tracks.length ? trackList(pl.tracks, remove) : h('div', { class: 'empty' }, 'Add tracks with + from search, browse or favorites.'));
 }
 
@@ -565,6 +634,7 @@ function importLibraryFile() {
 
 // ---------- settings ----------
 const THEMES = [
+  ['blackout', 'Dropout', ['#000000', '#1C1C1C', '#A6A6A6', '#FFFFFF']],
   ['oxblood', 'Oxblood', ['#160A0A', '#5A1414', '#C88C80', '#EADFD3']],
   ['midnight', 'Midnight', ['#0B0F1A', '#2B3F7A', '#8FB3FF', '#E4E9F5']],
   ['forest', 'Forest', ['#0C140F', '#2F5B3F', '#9CCB8F', '#E3EBDD']],
@@ -572,16 +642,17 @@ const THEMES = [
   ['amoled', 'Black', ['#000000', '#FF5500', '#FF7A3D', '#F2F2F2']],
   ['paper', 'Paper (light)', ['#F6F1EA', '#7A1F1F', '#9E3B2F', '#1F1414']],
 ];
+const isBlackout = () => document.documentElement.dataset.theme === 'blackout';
 function applyTheme(name) {
   const theme = THEMES.find(([id]) => id === name) ?? THEMES[0];
-  if (theme[0] === 'oxblood') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme[0];
+  document.documentElement.dataset.theme = theme[0];
+  document.querySelectorAll('[data-blackout]').forEach((el) => { el.hidden = !isBlackout(); });
   document.querySelector('meta[name=theme-color]').content = theme[2][0];
 }
-applyTheme(store.get('theme', 'oxblood'));
+applyTheme(store.get('theme', 'blackout'));
 
 function settingsView(params, main) {
-  const current = store.get('theme', 'oxblood');
+  const current = store.get('theme', 'blackout');
   main.replaceChildren(h('div', { class: 'settings' },
     h('h1', {}, 'Settings'),
     h('section', {},
@@ -594,17 +665,15 @@ function settingsView(params, main) {
   ));
 }
 
+// Repaints the Settings sound controls when the style changes somewhere else.
+let syncSettings = () => {};
 function soundSection() {
   const rate = h('input', { type: 'range', min: RATE_MIN, max: RATE_MAX, step: 0.05, value: sound.rate, 'aria-label': 'Speed' });
   const rateOut = h('output', { class: 'sub' }, `${sound.rate.toFixed(2)}×`);
   const keep = h('input', { type: 'checkbox', checked: sound.keepPitch });
   const verb = h('input', { type: 'checkbox', checked: sound.reverb });
   const lvl = h('input', { type: 'checkbox', checked: level });
-  const custom = () => {
-    rateOut.textContent = `${Number(rate.value).toFixed(2)}×`;
-    setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked });
-    paintStyles();
-  };
+  const custom = () => setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked });
   rate.addEventListener('input', custom);
   keep.addEventListener('change', custom);
   verb.addEventListener('change', custom);
@@ -614,10 +683,12 @@ function soundSection() {
     h('button', { class: 'chip' + (st.id === sound.id ? ' on' : ''), role: 'radio', 'aria-checked': st.id === sound.id, onclick: () => {
       if (st.id === 'custom') { custom(); return; }
       setSound({ style: st.id });
-      rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb;
-      rateOut.textContent = `${sound.rate.toFixed(2)}×`;
-      paintStyles();
     } }, st.rate && st.rate !== 1 ? `${st.label} · ${st.rate}×` : st.label)));
+  syncSettings = () => {
+    rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb;
+    rateOut.textContent = `${sound.rate.toFixed(2)}×`;
+    paintStyles();
+  };
   paintStyles();
   return h('section', {},
     h('h2', {}, 'Sound'),
@@ -940,6 +1011,7 @@ function setSound(saved) {
   store.set('sound', saved);
   applyRate();
   effectsChanged();
+  syncSettings();
 }
 applyRate();
 
@@ -1126,8 +1198,9 @@ function paintTime(ms) {
   all('[data-bind=elapsed]').forEach((el) => { el.textContent = fmt(ms); });
   all('[data-bind=duration]').forEach((el) => { el.textContent = fmt(duration()); });
 }
+const paintFill = (seek) => seek.style.setProperty('--fill', seek.value / 1000);
 all('.seek').forEach((seek) => {
-  seek.addEventListener('input', () => { seeking = true; paintTime(seek.value / 1000 * duration()); });
+  seek.addEventListener('input', () => { seeking = true; paintFill(seek); paintTime(seek.value / 1000 * duration()); });
   seek.addEventListener('change', () => {
     seeking = false;
     if (loadedId && isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
@@ -1137,7 +1210,10 @@ all('.seek').forEach((seek) => {
 function paintPosition(ms) {
   if (seeking) return;
   const v = duration() ? Math.round(ms / duration() * 1000) : 0;
-  all('.seek').forEach((seek) => { seek.value = v; });
+  all('.seek').forEach((seek) => { seek.value = v; paintFill(seek); });
+  // Blackout: the cover falls apart as the song goes on.
+  const damage = v < 400 ? '1' : v < 800 ? '2' : '3';
+  if ($('#np').dataset.damage !== damage) $('#np').dataset.damage = damage;
   paintTime(ms);
 }
 
@@ -1151,6 +1227,48 @@ audio.addEventListener('timeupdate', () => {
   }
 });
 
+$('.np-styles').append(...STYLES.map((st) =>
+  h('button', { class: 'chip', role: 'radio', 'data-style': st.id, onclick: () => setSound({ style: st.id }) }, st.label)));
+
+// Blackout only: shrinks a big title from `from` px until it takes at most `lines` lines, down to `to` px.
+// Returns whether it fits. If not, it takes the lines it needs, so nothing is ever cut off.
+function shrink(el, lines, from, to) {
+  for (let size = from; ; size -= 2) {
+    el.style.fontSize = `${size}px`;
+    if (size < 28) el.style.setProperty('--wide', 1); // very long: give up the stretch before the size
+    if (el.scrollWidth <= el.clientWidth && el.clientHeight < size * 1.1 * (lines + 0.5)) return true;
+    if (size - 2 < to) return false;
+  }
+}
+function fitTitles() {
+  for (const el of all('.np-meta .title, .hero h1')) {
+    el.style.cssText = '';
+    if (!isBlackout() || !el.offsetParent) continue;
+    const max = parseFloat(getComputedStyle(el).fontSize);
+    el.style.overflowWrap = 'normal'; // no broken words while a smaller size would do
+    if (el.tagName === 'H1') shrink(el, 3, max, 20);
+    else if (!shrink(el, 1, max, max / 2)) shrink(el, 2, max * 0.75, 20);
+    el.style.overflowWrap = '';
+    el.style.setProperty('--lines', Math.round(el.clientHeight / (parseFloat(el.style.fontSize) * 1.1))); // the overlap with the cover grows with them
+  }
+}
+addEventListener('resize', fitTitles);
+document.fonts?.addEventListener('loadingdone', fitTitles);
+
+// Blackout: every 40 to 90 seconds of listening, one slice of the cover jumps aside for 150 ms.
+function twitch() {
+  setTimeout(() => {
+    const cuts = [...all('#np .cut')].filter((el) => el.checkVisibility?.() ?? el.offsetParent);
+    if (isBlackout() && cuts.length && !audio.paused && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const to = { transform: `translateX(${Math.random() < 0.5 ? -7 : 7}vw)` };
+      cuts[Math.floor(Math.random() * cuts.length)].animate([to, to], 150);
+    }
+    twitch();
+  }, 40000 + Math.random() * 50000);
+}
+twitch();
+
+let tornId = null; // track the now playing cover is broken for
 function paintPlayer(loading) {
   const track = current();
   $('#player').hidden = !track;
@@ -1166,7 +1284,16 @@ function paintPlayer(loading) {
     el.textContent = loading ? 'Loading…' : artist(track);
     if (el.tagName === 'A') el.href = track.user?.id ? `#/user/${track.user.id}` : '#';
   });
+  fitTitles();
+  all('[data-track]').forEach((el) => el.classList.toggle('playing', el.dataset.track === String(track.id)));
+  $('#np').dataset.sound = sound.id;
+  all('.np-styles .chip').forEach((b) => { const on = b.dataset.style === sound.id; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
   const cover = art(track);
+  if (tornId !== track.id) {
+    tornId = track.id;
+    $('#np .torn').replaceChildren(...tornLayers(track.id, cover));
+    $('#np').dataset.damage = '1';
+  }
   $('#np').style.setProperty('--cover', cover ? `url(${JSON.stringify(cover)})` : 'none');
   all('[data-act=play]').forEach((b) => { setIcon(b, audio.paused ? 'play' : 'pause'); b.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); });
   all('[data-act=prev]').forEach((b) => { b.disabled = index === 0 && audio.currentTime <= 3; });
@@ -1268,6 +1395,8 @@ function openNowPlaying() {
   if (!current() || !$('#np').hidden) return;
   $('#np').hidden = false;
   document.body.classList.add('np-shown');
+  fitTitles();
+  $('.np-styles .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   history.pushState({ np: true }, '');
   $('#np [data-act=collapse]').focus();
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>altaria</title>
   <meta name="description" content="Ad-free SoundCloud listening. No account.">
-  <meta name="theme-color" content="#160A0A">
+  <meta name="theme-color" content="#000000">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -13,17 +13,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/style.css">
   <script>
-    // Applied before first paint so a saved theme never flashes the default.
-    try { const t = JSON.parse(localStorage.getItem('altaria.theme')); if (t) document.documentElement.dataset.theme = t; } catch {}
+    // Applied before first paint so no other theme flashes on load.
+    let theme = 'blackout';
+    try { theme = JSON.parse(localStorage.getItem('altaria.theme')) || theme; } catch {}
+    document.documentElement.dataset.theme = theme;
   </script>
 </head>
 <body>
   <nav class="nav" aria-label="Main">
-    <a class="brand" href="#/search">altaria</a>
-    <a href="#/search" data-tab="search">Search</a>
-    <a href="#/browse" data-tab="browse">Browse</a>
-    <a href="#/library" data-tab="library">Library</a>
-    <a href="#/settings" data-tab="settings">Settings</a>
+    <a class="brand" href="#/search"><span>altaria</span></a>
+    <a href="#/search" data-tab="search"><span>Search</span></a>
+    <a href="#/browse" data-tab="browse"><span>Browse</span></a>
+    <a href="#/library" data-tab="library"><span>Library</span></a>
+    <a href="#/settings" data-tab="settings"><span>Settings</span></a>
   </nav>
   <main id="main" tabindex="-1"></main>
 
@@ -59,6 +61,7 @@
         <button class="icon" data-act="menu" data-icon="more" aria-label="More for this track"></button>
       </header>
       <img class="np-art" data-bind="art" data-size="t500x500" alt="">
+      <div class="torn" data-blackout hidden aria-hidden="true"></div>
       <div class="np-meta">
         <div class="title" data-bind="title"></div>
         <a class="sub" data-bind="artist"></a>
@@ -76,6 +79,7 @@
         <button class="icon fav" data-act="fav" aria-label="Favorite"></button>
         <button class="icon" data-act="queue" data-icon="queue" aria-label="Show queue"></button>
       </div>
+      <div class="np-styles" data-blackout hidden role="radiogroup" aria-label="Sound style"></div>
       <div class="np-chips">
         <button class="chip" data-act="autoplay" title="Play related tracks when the queue ends">Autoplay on</button>
         <button class="chip" data-act="sound">Sound: Normal</button>

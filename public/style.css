@@ -1,4 +1,4 @@
-/* Themes: each one is a set of variables, switched by <html data-theme>. Oxblood is the default. */
+/* Themes: each one is a set of variables, switched by <html data-theme>. Blackout (end of this file) is the default; Oxblood is the :root base. */
 @font-face { font-family: Jost; src: url(/fonts/Jost-Bold.ttf) format('truetype'); font-weight: 700; font-display: swap; }
 html[data-theme=midnight] { --ink: #0B0F1A; --panel: #131A2A; --panel-high: #1C2540; --wine: #2B3F7A; --rose: #8FB3FF; --cream: #E4E9F5; --muted: #98A3BD; --hairline: #26304A; }
 html[data-theme=forest] { --ink: #0C140F; --panel: #142019; --panel-high: #1C2E23; --wine: #2F5B3F; --rose: #9CCB8F; --cream: #E3EBDD; --muted: #A2B3A0; --hairline: #263A2D; }
@@ -161,3 +161,202 @@ body.np-shown .queue { z-index: 8; bottom: 0; }
 .slider input { flex: 1; accent-color: var(--rose); }
 .slider output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 .picker .btn.on { border-color: var(--rose); color: var(--rose); }
+
+/* Dropout (id: blackout, kept so saved choices still work): awake too long, everything too quiet, then the picture tears. Dark, still and readable, except for the covers.
+   Black and white only; colour appears nowhere but inside the broken slices of a cover.
+   Solid white means "playing": the Play and Pause buttons and the row that is on. */
+@font-face { font-family: Anton; src: url(/fonts/Anton-Regular.ttf) format('truetype'); font-weight: 400 900; font-display: swap; }
+html[data-theme=blackout] {
+  --ink: #050506; --panel: #0B0B0D; --panel-high: #1C1C1C; --wine: #FFF; --on-wine: #000; --rose: #FFF; --cream: #FFF; --muted: #A6A6A6; --hairline: #2B2B2B;
+  --display: Anton, Impact, 'Arial Black', Arial, sans-serif;
+  --mono: 'Courier New', Courier, monospace;
+  --cold: grayscale(1) brightness(.84) contrast(2.1) sepia(.2) hue-rotate(205deg);
+  --fade: linear-gradient(#000 35%, rgb(0 0 0 / .3) 72%, transparent);
+  --wide: 1.3; --pad-x: 32px; --pad-top: 24px;
+  color-scheme: dark;
+  background: url(/grain.png) #050506;
+  min-height: 100%;
+}
+html[data-theme=blackout], html[data-theme=blackout] body { font-family: Arial, Helvetica, sans-serif; }
+html[data-theme=blackout] body { background: none; overflow-x: clip; }
+html[data-theme=blackout] *, html[data-theme=blackout] ::before, html[data-theme=blackout] ::after { border-radius: 0 !important; box-shadow: none !important; }
+
+/* stretched type: the box is narrowed first, so the stretched text still fits its column */
+html[data-theme=blackout] :is(h1, h2, .np-meta .title) { font-family: var(--display); font-weight: 700; letter-spacing: 0; line-height: 1.1; text-transform: uppercase; width: fit-content; max-width: calc(100% / var(--wide)); overflow-wrap: break-word; transform: scaleX(var(--wide)); transform-origin: 0 0; }
+html[data-theme=blackout] h1 { font-size: clamp(56px, 19vw, 112px); margin: 0 0 16px; }
+/* page titles are sharp, with one thin slice out of place: the text is drawn twice, once without the slice and once with only the slice.
+   The slice is moved with a shadow, which unlike a transform does not count as overflow when shrink() measures. */
+html[data-theme=blackout] h1[data-text] { position: relative; color: transparent; }
+html[data-theme=blackout] h1[data-text]::before, html[data-theme=blackout] h1[data-text]::after { content: attr(data-text); content: attr(data-text) / ''; position: absolute; inset: 0; pointer-events: none; }
+html[data-theme=blackout] h1[data-text]::before { color: #FFF; clip-path: polygon(-9% -9%, 109% -9%, 109% .4em, -9% .4em, -9% .49em, 109% .49em, 109% 109%, -9% 109%); }
+html[data-theme=blackout] h1[data-text]::after { text-shadow: .055em 0 #FFF; clip-path: inset(.4em -9% calc(100% - .49em)); }
+html[data-theme=blackout] h2 { --wide: 1.2; font-size: 24px; }
+html[data-theme=blackout] .title-row { margin-bottom: 20px; }
+html[data-theme=blackout] .title-row :is(h1, .actions) { flex: 0 0 100%; }
+html[data-theme=blackout] .recent h2 { flex: none; margin-right: auto; }
+html[data-theme=blackout] :is(.time, .np-times, .when, .slider output, .flash-stamp) { font-family: var(--mono); font-weight: 700; }
+
+/* navigation */
+html[data-theme=blackout] :is(.nav, .player, .queue, .np) { background: #050506; }
+html[data-theme=blackout] .nav { border-right: 2px solid #FFF; padding: 20px 0; gap: 0; }
+html[data-theme=blackout] .nav a { font: 700 32px/1.1 var(--display); text-transform: uppercase; color: var(--muted); padding: 8px 16px; }
+html[data-theme=blackout] .nav a:is(.on, .brand, :hover) { background: none; color: #FFF; }
+html[data-theme=blackout] .nav a:focus-visible { outline-offset: -4px; }
+html[data-theme=blackout] .nav span { display: inline-block; transform: scaleX(1.25); transform-origin: 0 50%; }
+html[data-theme=blackout] .nav .brand { font-size: 42px; padding: 0 16px 20px; }
+
+/* controls */
+html[data-theme=blackout] .input { background: var(--panel-high); border: 0; border-bottom: 3px solid #FFF; min-height: 48px; appearance: none; }
+html[data-theme=blackout] select.input { appearance: auto; }
+html[data-theme=blackout] .input:focus { outline: 2px solid #FFF; outline-offset: 3px; }
+html[data-theme=blackout] .input::placeholder { color: var(--muted); opacity: 1; }
+html[data-theme=blackout] .btn { border: 0; background: var(--panel-high); color: #FFF; font-weight: 700; min-height: 44px; }
+html[data-theme=blackout] .btn:hover:not(:disabled) { background: #333; }
+html[data-theme=blackout] :is(.btn, .chip):active { background: #4A4A4A; }
+html[data-theme=blackout] .btn.play, html[data-theme=blackout] .btn.play:hover { background: #FFF; color: #000; }
+html[data-theme=blackout] .btn.wide { text-align: left; overflow-wrap: anywhere; padding-block: 8px; }
+/* picked: white with a thick underline. not picked: grey */
+html[data-theme=blackout] :is(.tabs a, .chip) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; justify-content: center; border: 0 solid transparent; border-width: 4px 0; background: none; color: var(--muted); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+html[data-theme=blackout] .tabs a { padding: 0; justify-content: flex-start; }
+html[data-theme=blackout] .tabs { gap: 0 22px; }
+html[data-theme=blackout] .styles .chip, html[data-theme=blackout] .np-styles .chip { padding: 0; }
+html[data-theme=blackout] :is(.styles, .np-styles) { gap: 0 22px; }
+html[data-theme=blackout] .np-chips .chip { padding: 0 14px; background: var(--panel-high); }
+html[data-theme=blackout] .toolbar { gap: 10px 22px; }
+html[data-theme=blackout] :is(.tabs a, .chip):hover { color: #FFF; }
+html[data-theme=blackout] :is(.tabs a.on, .chip.on, .picker .btn.on) { color: #FFF; border-bottom-color: #FFF; }
+html[data-theme=blackout] .picker .btn.on { border-bottom: 4px solid #FFF; }
+html[data-theme=blackout] .icon:not(.play) { color: var(--cream); background: none; }
+@media (hover: hover) { html[data-theme=blackout] .icon:not(.play, .fav):hover:not(:disabled) { background: rgb(128 128 128 / .3); } }
+html[data-theme=blackout] .icon.on:not(.fav) { position: relative; }
+html[data-theme=blackout] .icon.on:not(.fav)::after { content: ''; position: absolute; inset: auto 8px 2px; height: 4px; background: var(--cream); }
+html[data-theme=blackout] .check { min-height: 44px; }
+html[data-theme=blackout] .check input { appearance: none; flex: none; width: 24px; height: 24px; margin: 0; background: var(--panel-high); border: 2px solid #8C8C8C; display: grid; place-items: center; }
+html[data-theme=blackout] .check input:checked::before { content: ''; width: 6px; height: 12px; margin-top: -3px; border: solid #FFF; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+
+/* sliders */
+html[data-theme=blackout] input[type=range] { appearance: none; height: 44px; background: linear-gradient(#5C5C5C, #5C5C5C) center / 100% 6px no-repeat; }
+html[data-theme=blackout] input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 28px; background: #FFF; }
+html[data-theme=blackout] input[type=range]::-moz-range-thumb { width: 16px; height: 28px; border: 0; background: #FFF; }
+/* The seek bars have no visible thumb. An invisible 44px one stays as the touch target, and the input
+   sticks out half of it (22px) on each side so the end of the white bar is exactly where it was put. */
+html[data-theme=blackout] .seek.seek { --bar: 6px; width: calc(100% + 44px); max-width: none; margin: 0 -22px; background:
+  linear-gradient(#050506, #050506) calc(22px + (100% - 44px) * .63) 50% / 4px var(--bar) no-repeat, /* the break */
+  linear-gradient(#FFF, #FFF) 22px 50% / calc((100% - 44px) * var(--fill, 0)) var(--bar) no-repeat,
+  linear-gradient(var(--hairline), var(--hairline)) 50% 50% / calc(100% - 44px) var(--bar) no-repeat; }
+html[data-theme=blackout] .seek.seek::-webkit-slider-thumb { width: 44px; height: 44px; background: transparent; }
+html[data-theme=blackout] .seek.seek::-moz-range-thumb { width: 44px; height: 44px; background: transparent; }
+html[data-theme=blackout] .player .seek { left: 0; right: auto; top: -12px; height: 22px; }
+html[data-theme=blackout] .np .seek { --bar: 18px; height: 44px; }
+
+/* thumbnails: clean, only cold. Without artwork, a piece of the metal wall. Browsers also outline an image without a src, hence the empty picture. */
+html[data-theme=blackout] .art { filter: var(--cold); background: #000; }
+html[data-theme=blackout] :is(.art.blank, img:not([src])) { filter: none; background: url(/wall.png) 60% 10% / 340% auto; }
+html[data-theme=blackout] img:not([src]) { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"); }
+
+/* broken covers, built by tornLayers() in app.js */
+html[data-theme=blackout] .torn { --k: 1; overflow: hidden; background: #050506; -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+html[data-theme=blackout] .torn > div { position: absolute; inset: 0; }
+html[data-theme=blackout] .torn i { position: absolute; inset: 0; background: var(--src) 50% 30% / cover repeat-x; }
+html[data-theme=blackout] .torn .cold { filter: var(--cold); }
+html[data-theme=blackout] .torn .cut { background-position-x: calc(50% + var(--dx) * var(--k)); }
+html[data-theme=blackout] .torn .streak { background-size: 5000% 100%; }
+html[data-theme=blackout] .torn .run { background-size: 100% 4000%; }
+/* a colour multiplied over the picture with its own colours taken out, plus a little on top so it also shows in black areas */
+html[data-theme=blackout] .torn .leak { background: linear-gradient(rgb(var(--tint) / .38), rgb(var(--tint) / .38)), linear-gradient(rgb(var(--tint)), rgb(var(--tint))), linear-gradient(#808080, #808080), var(--src) calc(50% + var(--dx) * var(--k)) 30% / 700% 100%; background-blend-mode: normal, multiply, saturation, normal; filter: contrast(1.3) brightness(1.4); }
+html[data-theme=blackout] .torn b { position: absolute; left: 0; right: 0; height: 18px; background: url(/tear.png) repeat-x; }
+/* washed-out light coming in from the top */
+html[data-theme=blackout] .torn::after { content: ''; position: absolute; inset: 0; background: radial-gradient(70% 42% at 72% -6%, rgb(226 220 240 / .5), transparent); }
+/* the damage level decides which layers show and how far they are pushed */
+html[data-theme=blackout] .torn i:is([data-from='2'], [data-from='3']) { display: none; }
+html[data-theme=blackout] [data-damage='2'] i[data-from='2'], html[data-theme=blackout] [data-damage='3'] i[data-from] { display: block; }
+html[data-theme=blackout] .torn[data-damage='2'], html[data-theme=blackout] [data-damage='2'] .torn { --k: 1.5; }
+html[data-theme=blackout] [data-damage='3'] .torn { --k: 2.6; }
+
+/* lists */
+html[data-theme=blackout] .list { background: #060608; }
+html[data-theme=blackout] .row { border-bottom-color: rgb(255 255 255 / .14); }
+html[data-theme=blackout] .meta .title { font-weight: 700; }
+html[data-theme=blackout] .row-main:hover:not(:disabled) { background: none; }
+@media (hover: hover) { html[data-theme=blackout] .row:not(.playing, .on) .row-main:hover:not(:disabled) { background: rgb(128 128 128 / .18); } }
+html[data-theme=blackout] .row-main:focus-visible { outline-offset: -2px; }
+/* flipping the variables turns everything inside the row over, buttons and focus rings included */
+html[data-theme=blackout] .row:is(.playing, .on) { --ink: #FFF; --cream: #000; --rose: #000; --muted: #000; background: #FFF; color: #000; }
+
+/* artist and playlist pages: the cover runs edge to edge and fades out under the title */
+html[data-theme=blackout] .hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 0; margin: 0 0 24px; min-height: calc(45vh - var(--pad-top) + 104px); }
+html[data-theme=blackout] .hero .torn { position: absolute; top: calc(-1 * var(--pad-top)); left: calc(-1 * var(--pad-x)); width: calc(100vw - var(--nav-w)); height: 45vh; }
+html[data-theme=blackout] .hero > div:last-child { position: relative; z-index: 2; }
+/* a shade behind the title that grows with it, so three lines stay readable on a white cover */
+html[data-theme=blackout] .hero > div:last-child::before { content: ''; position: absolute; z-index: -1; inset: -48px auto 0 calc(-1 * var(--pad-x)); width: calc(100vw - var(--nav-w)); background: linear-gradient(transparent, rgb(5 5 6 / .64) 48px, transparent); }
+html[data-theme=blackout] .hero h1 { font-size: clamp(48px, 17vw, 104px); }
+
+/* Browse header */
+html[data-theme=blackout] .flash { position: relative; margin: calc(-1 * var(--pad-top)) 0 12px calc(-1 * var(--pad-x)); width: calc(100vw - var(--nav-w)); }
+html[data-theme=blackout] .flash .torn { position: relative; height: clamp(250px, 42vh, 420px); }
+html[data-theme=blackout] .flash h1 { position: relative; font-size: clamp(64px, 23vw, 190px); line-height: 1; margin: -.8em 0 0 var(--pad-x); }
+html[data-theme=blackout] .flash-stamp { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 14px; padding: 2px 6px; background: rgb(0 0 0 / .75); font-size: 14px; }
+
+/* empty pages: a tiny old phone photo, blown up and fixed to the bottom of the screen behind the text */
+html[data-theme=blackout] .empty { color: #FFF; font-weight: 700; font-size: 17px; text-align: left; padding: 28px 0; max-width: 30em; }
+html[data-theme=blackout] :is(.empty, .recent)::before { content: ''; position: fixed; z-index: -1; inset: auto 0 var(--tabs-h, 0px) var(--nav-w); height: max(240px, min(74vh, 100vh - 330px)); background: url(/wall.png) 72% 100% / cover no-repeat; -webkit-mask-image: linear-gradient(transparent, #000 22%); mask-image: linear-gradient(transparent, #000 22%); pointer-events: none; }
+html[data-theme=blackout] :is(.search ~ .empty, .recent)::before { background-image: url(/room.png); background-position-x: 58%; }
+/* where text can run down over the bright parts, they are dimmed */
+html[data-theme=blackout] :is(.recent, .hero ~ .empty, .flash ~ .empty)::before { opacity: .5; }
+html[data-theme=blackout] .recent .tabs a { color: #FFF; }
+
+/* player, queue, dialogs, toast */
+html[data-theme=blackout] .player { border-top: 0; }
+html[data-theme=blackout] .queue { border-left: 2px solid #FFF; }
+html[data-theme=blackout] .queue header { padding: 12px 16px; }
+html[data-theme=blackout] #queue-list { padding: 0 0 16px; }
+html[data-theme=blackout] #queue-list .drag { width: 44px; }
+html[data-theme=blackout] #queue-list .dragging { outline: 2px solid #FFF; }
+html[data-theme=blackout] dialog { background: var(--panel); border-color: var(--hairline); }
+html[data-theme=blackout] dialog::backdrop { background: rgb(0 0 0 / .8); }
+html[data-theme=blackout] .toast { --above: calc(var(--player-h) + 6px); /* 6px: the seek bar on the player's top edge */ left: var(--nav-w); bottom: calc(var(--above) + var(--tabs-h, 0px)); max-width: calc(100% - var(--nav-w)); padding: 7px 16px; background: #2B2B2B; color: #FFF; font-size: 13px; transform: none; transition: opacity .2s; overflow-wrap: anywhere; }
+html[data-theme=blackout] body:not(.has-player) .toast { --above: 0px; }
+html[data-theme=blackout] body.np-shown .toast { bottom: 0; left: 0; max-width: 100%; }
+
+/* now playing */
+html[data-theme=blackout] .np { --cover-h: min(100vw, 44vh); overflow-x: hidden; }
+html[data-theme=blackout] .np::before { display: none; }
+html[data-theme=blackout] .np-inner { max-width: none; justify-content: flex-start; gap: 12px; padding: env(safe-area-inset-top) max(24px, (100% - 1000px) / 2) calc(24px + env(safe-area-inset-bottom)); }
+html[data-theme=blackout] .np header { height: 52px; flex: none; margin-bottom: -12px; }
+html[data-theme=blackout] .np-art { display: none; }
+html[data-theme=blackout] .np .torn { position: relative; flex: none; width: 100vw; height: var(--cover-h); margin: 0 calc(50% - 50vw); }
+html[data-theme=blackout] .np-meta { position: relative; z-index: 2; }
+html[data-theme=blackout] .np-meta .title { font-size: clamp(64px, 21vw, 150px); margin-top: calc(-12px - (var(--lines, 1) - .3) * 1.1em); margin-bottom: .15em; }
+html[data-theme=blackout] .np-meta a.sub { display: inline-flex; align-items: center; min-height: 44px; max-width: calc(100% - 108px); overflow-wrap: anywhere; color: #FFF; font-weight: 700; }
+html[data-theme=blackout] .np-times { margin-top: -12px; font-size: 15px; color: #FFF; }
+html[data-theme=blackout] .np-controls { width: 100%; max-width: 480px; }
+/* favorite and queue sit at the right end of the artist line */
+html[data-theme=blackout] .np-inner > :is(.seek, .np-times, .np-controls, .np-styles, .np-chips) { order: 1; }
+html[data-theme=blackout] .np-extra { position: relative; z-index: 2; margin: -56px 0 0 auto; gap: 8px; }
+html[data-theme=blackout] .icon.play.huge { width: 104px; height: 64px; }
+html[data-theme=blackout] .np-styles { display: flex; overflow-x: auto; margin: 0 -24px; padding: 5px 24px; scrollbar-width: none; flex: none; }
+html[data-theme=blackout] .np-styles .chip { flex: none; }
+html[data-theme=blackout] .np-chips { justify-content: flex-start; gap: 6px; }
+
+/* the sound style pulls on the damage: slowed drags it out, sped up keeps it tight, reverb burns the highlights */
+html[data-theme=blackout] .np:is([data-sound=slowed], [data-sound=daycore], [data-sound=slowedreverb]) .cut { background-position-x: calc(50% + var(--dx) * var(--k) * 1.6); }
+html[data-theme=blackout] .np:is([data-sound=nightcore], [data-sound=spedup]) .cut { background-position-x: calc(50% + var(--dx) * var(--k) * .4); }
+html[data-theme=blackout] .np[data-sound=slowedreverb] { --cold: grayscale(1) brightness(1.08) contrast(2.2) sepia(.2) hue-rotate(205deg); }
+
+/* settings and login */
+html[data-theme=blackout] .theme[aria-pressed] { border-color: #FFF; }
+html[data-theme=blackout] .login h1 { font-size: 72px; }
+
+@media (max-width: 720px) {
+  html[data-theme=blackout] { --pad-x: 16px; --pad-top: calc(12px + env(safe-area-inset-top)); }
+  html[data-theme=blackout] .nav { border-right: 0; padding: 0 0 env(safe-area-inset-bottom); }
+  html[data-theme=blackout] .nav a { font-size: 19px; padding: 0; display: grid; place-items: center; }
+  html[data-theme=blackout] .nav a span { transform: scaleX(1.2); transform-origin: 50% 50%; }
+  html[data-theme=blackout] .nav .brand { display: none; }
+  html[data-theme=blackout] .queue { width: 100%; border-left: 0; }
+  html[data-theme=blackout] .toast { right: 0; }
+}
+@media (max-height: 760px) { html[data-theme=blackout] .empty::before { opacity: .45; } } /* the text sits on the photo here */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme=blackout] *, html[data-theme=blackout] ::before, html[data-theme=blackout] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
