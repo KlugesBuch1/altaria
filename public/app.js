@@ -501,6 +501,20 @@ async function searchView(params, main) {
   main.append(more);
 }
 
+// Songs like the given track, or like what is playing (or was played last).
+async function similarView(id, main) {
+  main.replaceChildren(spinner());
+  try {
+    const track = id ? await api(`/tracks/${id}`) : current() ?? lib.history[0]?.track;
+    if (!track) return main.replaceChildren(h('h1', {}, 'Similar'), h('div', { class: 'empty' }, 'Play a song first, then this shows songs like it.'));
+    const tracks = (await api(`/tracks/${track.id}/related?limit=50`)).collection ?? [];
+    main.replaceChildren(
+      header('Similar', `Songs like “${track.title}” by ${artist(track)}`, art(track),
+        [tracks.length > 0 && h('button', { class: 'btn play', onclick: () => play(tracks, 0) }, 'Play')], track.id),
+      tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'SoundCloud has no similar songs for this one.'));
+  } catch (e) { main.replaceChildren(errorBox(e, route)); }
+}
+
 async function playlistView(id, main) {
   main.replaceChildren(spinner());
   try {
@@ -844,6 +858,7 @@ async function route() {
   // user moved on writes into a detached element instead of the current page.
   const view = h('div', { class: 'view' });
   main.replaceChildren(view);
+  if (name === 'similar') return similarView(id, view);
   if (name === 'library') return libraryView(params, view);
   if (name === 'playlist') return playlistView(id, view);
   if (name === 'user') return userView(id, params, view);
@@ -852,6 +867,8 @@ async function route() {
   return searchView(params, view);
 }
 addEventListener('hashchange', route);
+// Tapping the tab again after the song changed is no hashchange, so refresh it here.
+$('.nav [data-tab=similar]').addEventListener('click', () => { if (location.hash === '#/similar') route(); });
 
 // ---------- player ----------
 const ICONS = {
