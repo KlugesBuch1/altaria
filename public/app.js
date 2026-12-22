@@ -672,11 +672,13 @@ function soundSection() {
   const rateOut = h('output', { class: 'sub' }, `${sound.rate.toFixed(2)}×`);
   const keep = h('input', { type: 'checkbox', checked: sound.keepPitch });
   const verb = h('input', { type: 'checkbox', checked: sound.reverb });
+  const dist = h('input', { type: 'checkbox', checked: sound.distort });
   const lvl = h('input', { type: 'checkbox', checked: level });
-  const custom = () => setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked });
+  const custom = () => setSound({ style: 'custom', rate: Number(rate.value), keepPitch: keep.checked, reverb: verb.checked, distort: dist.checked });
   rate.addEventListener('input', custom);
   keep.addEventListener('change', custom);
   verb.addEventListener('change', custom);
+  dist.addEventListener('change', custom);
   lvl.addEventListener('change', () => setLevel(lvl.checked));
   const styles = h('div', { class: 'styles', role: 'radiogroup', 'aria-label': 'Sound style' });
   const paintStyles = () => styles.replaceChildren(...[...STYLES, { id: 'custom', label: 'Custom' }].map((st) =>
@@ -685,7 +687,7 @@ function soundSection() {
       setSound({ style: st.id });
     } }, st.rate && st.rate !== 1 ? `${st.label} · ${st.rate}×` : st.label)));
   syncSettings = () => {
-    rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb;
+    rate.value = sound.rate; keep.checked = sound.keepPitch; verb.checked = sound.reverb; dist.checked = sound.distort;
     rateOut.textContent = `${sound.rate.toFixed(2)}×`;
     paintStyles();
   };
@@ -698,8 +700,9 @@ function soundSection() {
       h('label', { class: 'slider' }, h('span', {}, 'Speed'), rate, rateOut),
       h('label', { class: 'check' }, keep, 'Keep original pitch'),
       h('label', { class: 'check' }, verb, 'Reverb'),
+      h('label', { class: 'check' }, dist, 'Distortion (blown-out bass)'),
       h('label', { class: 'check' }, lvl, 'Level volume (evens out loud and quiet tracks)')),
-    h('p', { class: 'sub' }, 'Reverb and levelling route the audio through your server and may stop playback on a locked iPhone.'));
+    h('p', { class: 'sub' }, 'Reverb, distortion and levelling route the audio through your server and may stop playback on a locked iPhone.'));
 }
 
 function soundMenu() {
@@ -931,37 +934,47 @@ function loadHls() {
   return hlsLib;
 }
 
-// Volume levelling and reverb run the audio through Web Audio. Browsers silence
-// cross-origin audio there, so while either is on, direct CDN streams go through
+// Volume levelling, reverb and distortion run the audio through Web Audio. Browsers silence
+// cross-origin audio there, so while any is on, direct CDN streams go through
 // our /api/media relay. Speed and pitch need none of this: the <audio> element does them.
 let level = store.get('level', false);
 let sound = resolveSound(store.get('sound', null));
 let graph = null;
-const needsGraph = () => level || sound.reverb;
+const needsGraph = () => level || sound.reverb || sound.distort;
 
 // Fixed topology; effects are switched by gain values so nothing is rewired mid-song.
-// source → pre ─┬─ compressor → makeup ─┬─ post ─┬─ dry ──────────── out
-//               └────── bypass ─────────┘        └─ convolver → wet ─ out
+// source → pre ─┬─ compressor → makeup ─┬─ mix ─┬─ clean ─────────────────┬─ post ─┬─ dry ──────────── out
+//               └────── bypass ─────────┘       └─ bass → clip → crunch ──┘        └─ convolver → wet ─ out
 function buildGraph() {
   if (graph) return graph;
   const ctx = new AudioContext();
   const node = (gain) => { const g = ctx.createGain(); g.gain.value = gain; return g; };
   const source = ctx.createMediaElementSource(audio);
   const pre = node(1), bypass = node(1), makeup = node(0), post = node(1), dry = node(1), wet = node(0);
+  const mix = node(1), clean = node(1), crunch = node(0);
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -24;
   comp.knee.value = 30;
   comp.ratio.value = 4;
   comp.attack.value = 0.003;
   comp.release.value = 0.25;
+  const bass = ctx.createBiquadFilter();
+  bass.type = 'lowshelf';
+  bass.frequency.value = 110;
+  bass.gain.value = 18;
+  const clip = ctx.createWaveShaper();
+  clip.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(4 * (i / 1024 - 1)));
+  clip.oversample = '4x'; // keeps the crunch from turning into digital fizz
   const verb = ctx.createConvolver();
   verb.buffer = impulse(ctx, 2.8);
   source.connect(pre);
-  pre.connect(comp).connect(makeup).connect(post);
-  pre.connect(bypass).connect(post);
+  pre.connect(comp).connect(makeup).connect(mix);
+  pre.connect(bypass).connect(mix);
+  mix.connect(clean).connect(post);
+  mix.connect(bass).connect(clip).connect(crunch).connect(post);
   post.connect(dry).connect(ctx.destination);
   post.connect(verb).connect(wet).connect(ctx.destination);
-  graph = { ctx, bypass, makeup, dry, wet };
+  graph = { ctx, bypass, makeup, clean, crunch, dry, wet };
   return graph;
 }
 // A synthetic room: stereo noise with an exponential tail.
@@ -980,6 +993,8 @@ function wireGraph() {
   const t = g.ctx.currentTime;
   g.bypass.gain.setTargetAtTime(level ? 0 : 1, t, 0.02);
   g.makeup.gain.setTargetAtTime(level ? 1.4 : 0, t, 0.02);
+  g.clean.gain.setTargetAtTime(sound.distort ? 0 : 1, t, 0.05);
+  g.crunch.gain.setTargetAtTime(sound.distort ? 0.5 : 0, t, 0.05); // clipping is loud, so pull it back
   g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
   g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
   if (g.ctx.state === 'suspended') g.ctx.resume().catch(() => {});

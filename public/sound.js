@@ -1,12 +1,13 @@
-// Sound styles: playback speed, whether pitch follows the speed, and reverb.
+// Sound styles: playback speed, whether pitch follows the speed, reverb, and blown-out bass.
 // Nightcore and slowed edits change pitch with speed, so presets turn pitch-keeping off.
 export const STYLES = [
-  { id: 'normal', label: 'Normal', rate: 1, keepPitch: true, reverb: false },
-  { id: 'nightcore', label: 'Nightcore', rate: 1.25, keepPitch: false, reverb: false },
-  { id: 'spedup', label: 'Sped up', rate: 1.15, keepPitch: false, reverb: false },
-  { id: 'slowed', label: 'Slowed', rate: 0.85, keepPitch: false, reverb: false },
-  { id: 'slowedreverb', label: 'Slowed + reverb', rate: 0.8, keepPitch: false, reverb: true },
-  { id: 'daycore', label: 'Daycore', rate: 0.75, keepPitch: false, reverb: false },
+  { id: 'normal', label: 'Normal', rate: 1, keepPitch: true, reverb: false, distort: false },
+  { id: 'nightcore', label: 'Nightcore', rate: 1.25, keepPitch: false, reverb: false, distort: false },
+  { id: 'spedup', label: 'Sped up', rate: 1.15, keepPitch: false, reverb: false, distort: false },
+  { id: 'slowed', label: 'Slowed', rate: 0.85, keepPitch: false, reverb: false, distort: false },
+  { id: 'slowedreverb', label: 'Slowed + reverb', rate: 0.8, keepPitch: false, reverb: true, distort: false },
+  { id: 'daycore', label: 'Daycore', rate: 0.75, keepPitch: false, reverb: false, distort: false },
+  { id: 'distorted', label: 'Distorted', rate: 1, keepPitch: true, reverb: false, distort: true },
 ];
 export const RATE_MIN = 0.5;
 export const RATE_MAX = 1.5;
@@ -23,5 +24,6 @@ export function resolveSound(saved) {
     rate: Number.isFinite(rate) ? Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(rate * 100) / 100)) : 1,
     keepPitch: saved.keepPitch !== false,
     reverb: !!saved.reverb,
+    distort: !!saved.distort,
   };
 }
