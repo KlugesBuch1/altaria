@@ -1,7 +1,7 @@
 // altaria web: SoundCloud search, a local library and one player.
 import { cleanLibrary, mergeLibrary, HISTORY_LIMIT } from './library.js';
 import { shuffleFrom, nextIndex, move } from './queue.js';
-import { STYLES, RATE_MIN, RATE_MAX, resolveSound } from './sound.js';
+import { STYLES, RATE_MIN, RATE_MAX, resolveSound, stretch, toWav } from './sound.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -249,6 +249,7 @@ function trackMenu(track) {
         item('Play next', () => enqueue(track, true), !ok),
         item('Add to queue', () => enqueue(track, false), !ok),
         item('Add to playlist', () => addToPlaylist(track)),
+        item(soundChanged() ? `Download (${sound.id === 'normal' ? 'Levelled' : sound.label})` : 'Download', () => download(track), !ok),
         item('Similar songs', () => { location.hash = `#/similar/${track.id}`; }),
         track.user?.id && item(`Go to ${artist(track)}`, () => { location.hash = `#/user/${track.user.id}`; }),
         track.permalink_url && h('li', {}, h('a', { class: 'btn ghost wide', href: track.permalink_url, target: '_blank', rel: 'noopener', onclick: close }, 'Open on SoundCloud'))),
@@ -889,6 +890,7 @@ const ICONS = {
   queue: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',
   drag: '<path d="M4 9h16M4 15h16"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -994,7 +996,7 @@ function effects(ctx, source) {
   const grit = ctx.createWaveShaper(); // twice as loud, so only the loud parts break up
   grit.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(2 * (i / 1024 - 1)));
   const verb = ctx.createConvolver();
-  verb.buffer = impulse(ctx, 2.8);
+  verb.buffer = impulse(ctx, REVERB_SECONDS);
   source.connect(pre);
   pre.connect(comp).connect(makeup).connect(mix);
   pre.connect(bypass).connect(mix);
@@ -1036,6 +1038,7 @@ function brickwall(ctx, hz) {
   }
   return buf;
 }
+const REVERB_SECONDS = 2.8;
 // A synthetic room: stereo noise with an exponential tail.
 function impulse(ctx, seconds) {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -1117,6 +1120,66 @@ async function fetchStream(track) {
   if (r.status === 401) { showLogin(); throw Object.assign(new Error('Log in first'), { quiet: true }); }
   if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
   return body;
+}
+
+// ---------- download ----------
+const soundChanged = () => level || sound.rate !== 1 || sound.reverb || sound.distort || sound.lofi;
+const DOWNLOAD_MAX_MINUTES = 20; // shortcut: effects are rendered in memory, stream them to disk to allow longer songs
+let downloading = false;
+async function download(track) {
+  if (downloading) return toast('Still preparing the last download');
+  downloading = true;
+  all('[data-act=download]').forEach((b) => { b.disabled = true; });
+  toast(`Preparing “${track.title}”…`);
+  try {
+    const file = await songFile(track);
+    // Installed on an iPhone or iPad, a download link opens a page with no way back. The share sheet can
+    // save files, but only opens from a tap, and the first one is too long ago by now.
+    if (navigator.standalone && navigator.canShare?.({ files: [file] })) {
+      dialog((close) => h('div', {}, h('h2', {}, 'Download ready'), h('p', { class: 'sub' }, file.name),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
+          h('button', { class: 'btn', onclick: () => navigator.share({ files: [file] }).then(close, (e) => { if (e.name !== 'AbortError') toast(e.message); }) }, 'Save'))));
+    } else saveFile(file);
+  } catch (e) {
+    if (!e.quiet) toast(`Could not download “${track.title}”: ${e.message}`);
+  }
+  downloading = false;
+  all('[data-act=download]').forEach((b) => { b.disabled = false; });
+}
+
+// The song as it sounds now: untouched, or rendered through the same effects as the player into a WAV.
+async function songFile(track) {
+  // Taken before anything loads, so changing the style meanwhile does not mix two of them.
+  const { rate, keepPitch, reverb, id, label } = sound;
+  const gains = effectGains();
+  const changed = soundChanged();
+  if (changed && track.duration / rate > DOWNLOAD_MAX_MINUTES * 60000) throw new Error(`with effects it can be ${DOWNLOAD_MAX_MINUTES} minutes at most`);
+
+  const { type, src } = await fetchStream(track);
+  const r = await fetch(type === 'hls' ? songUrl(src) : '/api/media?u=' + encodeURIComponent(src));
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const mime = r.headers.get('content-type') ?? '';
+  if (mime.includes('mpegurl')) throw new Error('its stream cannot be saved as a file'); // /api/song gave up joining it
+  const named = (data, ending, mime) => new File([data], `${artist(track)} - ${track.title}${ending}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_'), { type: mime });
+  if (!changed) return named(await r.blob(), mime.includes('mpeg') ? '.mp3' : '.m4a', mime);
+
+  const hz = 44100;
+  let song = await new OfflineAudioContext(2, 1, hz).decodeAudioData(await r.arrayBuffer());
+  const stretched = keepPitch && rate !== 1;
+  if (stretched) {
+    const channels = stretch(Array.from({ length: song.numberOfChannels }, (_, i) => song.getChannelData(i)), rate, hz);
+    song = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate: hz });
+    channels.forEach((data, i) => song.copyToChannel(data, i));
+  }
+  const speed = stretched ? 1 : rate;
+  const ctx = new OfflineAudioContext(2, Math.ceil((song.duration / speed + (reverb ? REVERB_SECONDS : 0)) * hz), hz);
+  const source = new AudioBufferSourceNode(ctx, { buffer: song, playbackRate: speed });
+  const nodes = effects(ctx, source);
+  for (const [name, gain] of Object.entries(gains)) nodes[name].gain.value = gain;
+  source.start();
+  const out = await ctx.startRendering();
+  return named(toWav([out.getChannelData(0), out.getChannelData(1)], hz), ` (${id === 'normal' ? 'Levelled' : label}).wav`, 'audio/wav');
 }
 
 // The next song's stream is resolved while this one plays. Phones suspend a PWA in
@@ -1504,6 +1567,7 @@ const ACTIONS = {
   sound: soundMenu,
   repeat: cycleRepeat,
   queue: toggleQueue,
+  download: () => { if (current()) download(current()); },
   fav: () => { const t = current(); if (t) { lib.toggleFav(t); paintPlayer(); route(); } },
 };
 document.addEventListener('click', (e) => {
