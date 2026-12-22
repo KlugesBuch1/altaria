@@ -45,3 +45,32 @@ export function toWav(channels, sampleRate) {
   });
   return view.buffer;
 }
+
+// Changes the speed without the pitch, like the browser does for "keep original pitch" (WSOLA):
+// short overlapping pieces are laid out at the new speed, each nudged to where it best continues the last one.
+export function stretch(channels, rate, sampleRate) {
+  const reach = Math.round(sampleRate * 0.01), hop = reach * 2;
+  const mono = new Float32Array(channels[0].length + hop * 4); // padded, so comparing never runs off the end
+  for (const ch of channels) for (let i = 0; i < ch.length; i++) mono[i] += ch[i];
+  const closest = (to, around, within, step) => {
+    let best = around, least = Infinity;
+    for (let at = Math.max(0, around - within); at <= around + within; at += step) {
+      let diff = 0;
+      for (let i = 0; i < hop; i += 4) diff += (mono[to + i] - mono[at + i]) ** 2;
+      if (diff < least) { least = diff; best = at; }
+    }
+    return best;
+  };
+  const out = channels.map((ch) => new Float32Array(Math.floor(ch.length / rate)));
+  let from = 0;
+  for (let at = 0; at < out[0].length; at += hop) {
+    if (at) from = closest(from + hop, closest(from + hop, Math.round(at * rate), reach, 4), 3, 1);
+    channels.forEach((ch, c) => {
+      for (let i = 0; i < hop * 2 && at + i < out[c].length; i++) {
+        const fade = at || i >= hop ? 0.5 - 0.5 * Math.cos(Math.PI * i / hop) : 1;
+        out[c][at + i] += (ch[from + i] ?? 0) * fade;
+      }
+    });
+  }
+  return out;
+}
