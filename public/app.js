@@ -249,6 +249,7 @@ function trackMenu(track) {
         item('Play next', () => enqueue(track, true), !ok),
         item('Add to queue', () => enqueue(track, false), !ok),
         item('Add to playlist', () => addToPlaylist(track)),
+        item('Similar songs', () => { location.hash = `#/similar/${track.id}`; }),
         track.user?.id && item(`Go to ${artist(track)}`, () => { location.hash = `#/user/${track.user.id}`; }),
         track.permalink_url && h('li', {}, h('a', { class: 'btn ghost wide', href: track.permalink_url, target: '_blank', rel: 'noopener', onclick: close }, 'Open on SoundCloud'))),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Close')));
