@@ -967,12 +967,8 @@ const needsGraph = () => !!graph || level || sound.reverb || sound.distort || so
 //               └────── bypass ─────────┘       └─ bass → clip → crunch ──┘
 // tone ─┬─ full ──────────────────┬─ post ─┬─ dry ──────────── out
 //       └─ muffle → grit → lofi ──┘        └─ convolver → wet ─ out
-function buildGraph() {
-  if (graph) return graph;
-  if (navigator.audioSession) navigator.audioSession.type = 'playback'; // or the iPhone mute switch silences it
-  const ctx = new AudioContext();
+function effects(ctx, source) {
   const node = (gain) => { const g = ctx.createGain(); g.gain.value = gain; return g; };
-  const source = ctx.createMediaElementSource(audio);
   const pre = node(1), bypass = node(1), makeup = node(0), post = node(1), dry = node(1), wet = node(0);
   const mix = node(1), clean = node(1), crunch = node(0), tone = node(1), full = node(1), lofi = node(0);
   const comp = ctx.createDynamicsCompressor();
@@ -1004,7 +1000,24 @@ function buildGraph() {
   tone.connect(muffle).connect(grit).connect(lofi).connect(post);
   post.connect(dry).connect(ctx.destination);
   post.connect(verb).connect(wet).connect(ctx.destination);
-  graph = { ctx, bypass, makeup, clean, crunch, full, lofi, dry, wet };
+  return { bypass, makeup, clean, crunch, full, lofi, dry, wet };
+}
+// How far each switch in the chain is open for the current sound.
+const effectGains = () => ({
+  bypass: level ? 0 : 1,
+  makeup: level ? 1.4 : 0,
+  clean: sound.distort ? 0 : 1,
+  crunch: sound.distort ? 0.4 : 0, // clipping is loud, so pull it back
+  full: sound.lofi ? 0 : 1,
+  lofi: sound.lofi ? 0.8 : 0,
+  wet: sound.reverb ? 0.45 : 0,
+  dry: sound.reverb ? 0.8 : 1,
+});
+function buildGraph() {
+  if (graph) return graph;
+  if (navigator.audioSession) navigator.audioSession.type = 'playback'; // or the iPhone mute switch silences it
+  const ctx = new AudioContext();
+  graph = { ctx, nodes: effects(ctx, ctx.createMediaElementSource(audio)) };
   return graph;
 }
 // Cuts everything above `hz` dead, which is what makes a bad rip sound bad; a normal
@@ -1032,15 +1045,7 @@ function impulse(ctx, seconds) {
 function wireGraph() {
   if (!needsGraph()) return; // never needed: plain <audio> output
   const g = buildGraph();
-  const t = g.ctx.currentTime;
-  g.bypass.gain.setTargetAtTime(level ? 0 : 1, t, 0.02);
-  g.makeup.gain.setTargetAtTime(level ? 1.4 : 0, t, 0.02);
-  g.clean.gain.setTargetAtTime(sound.distort ? 0 : 1, t, 0.05);
-  g.crunch.gain.setTargetAtTime(sound.distort ? 0.4 : 0, t, 0.05); // clipping is loud, so pull it back
-  g.full.gain.setTargetAtTime(sound.lofi ? 0 : 1, t, 0.05);
-  g.lofi.gain.setTargetAtTime(sound.lofi ? 0.8 : 0, t, 0.05);
-  g.wet.gain.setTargetAtTime(sound.reverb ? 0.45 : 0, t, 0.05);
-  g.dry.gain.setTargetAtTime(sound.reverb ? 0.8 : 1, t, 0.05);
+  for (const [name, gain] of Object.entries(effectGains())) g.nodes[name].gain.setTargetAtTime(gain, g.ctx.currentTime, 0.05);
   if (g.ctx.state !== 'running') g.ctx.resume().catch(() => {});
 }
 function applyRate() {
