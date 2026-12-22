@@ -162,7 +162,7 @@ body.np-shown .queue { z-index: 8; bottom: 0; }
 .slider output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 .picker .btn.on { border-color: var(--rose); color: var(--rose); }
 
-/* Dropout (id: blackout, kept so saved choices still work): awake too long, everything too quiet, then the picture tears. Dark, still and readable, except for the covers.
+/* Insanity (id: blackout, kept so saved choices still work): awake too long, everything too quiet, then the picture tears. Dark, still and readable, except for the covers.
    Black and white only; colour appears nowhere but inside the broken slices of a cover.
    Solid white means "playing": the Play and Pause buttons and the row that is on. */
 @font-face { font-family: Anton; src: url(/fonts/Anton-Regular.ttf) format('truetype'); font-weight: 400 900; font-display: swap; }
@@ -184,12 +184,16 @@ html[data-theme=blackout] *, html[data-theme=blackout] ::before, html[data-theme
 /* stretched type: the box is narrowed first, so the stretched text still fits its column */
 html[data-theme=blackout] :is(h1, h2, .np-meta .title) { font-family: var(--display); font-weight: 700; letter-spacing: 0; line-height: 1.1; text-transform: uppercase; width: fit-content; max-width: calc(100% / var(--wide)); overflow-wrap: break-word; transform: scaleX(var(--wide)); transform-origin: 0 0; }
 html[data-theme=blackout] h1 { font-size: clamp(56px, 19vw, 112px); margin: 0 0 16px; }
-/* page titles are sharp, with one thin slice out of place: the text is drawn twice, once without the slice and once with only the slice.
+/* big titles are sharp, with a thin slice out of place: the text is drawn twice, once without the slices and once with only them.
+   sliceTitle() in app.js picks where (--y1, --y2) and which way (--shift). A slice of height 0 is no slice; only the song title gets a second one.
    The slice is moved with a shadow, which unlike a transform does not count as overflow when shrink() measures. */
-html[data-theme=blackout] h1[data-text] { position: relative; color: transparent; }
-html[data-theme=blackout] h1[data-text]::before, html[data-theme=blackout] h1[data-text]::after { content: attr(data-text); content: attr(data-text) / ''; position: absolute; inset: 0; pointer-events: none; }
-html[data-theme=blackout] h1[data-text]::before { color: #FFF; clip-path: polygon(-9% -9%, 109% -9%, 109% .4em, -9% .4em, -9% .49em, 109% .49em, 109% 109%, -9% 109%); }
-html[data-theme=blackout] h1[data-text]::after { text-shadow: .055em 0 #FFF; clip-path: inset(.4em -9% calc(100% - .49em)); }
+html[data-theme=blackout] [data-text] { --h1: .09em; --h2: 0em; --top2: calc(var(--y2, .7em) + (var(--lines, 1) - 1) * 1.1em); position: relative; color: transparent; }
+html[data-theme=blackout] .np [data-text] { --h1: 0em; }
+html[data-theme=blackout] .np:is([data-damage='2'], [data-damage='3']) [data-text] { --h1: .07em; }
+html[data-theme=blackout] .np[data-damage='3'] [data-text] { --h2: .1em; --k: 1.7; }
+html[data-theme=blackout] [data-text]::before, html[data-theme=blackout] [data-text]::after { content: attr(data-text); content: attr(data-text) / ''; position: absolute; inset: 0; pointer-events: none; }
+html[data-theme=blackout] [data-text]::before { color: #FFF; clip-path: polygon(-9% -9%, 109% -9%, 109% var(--y1), -9% var(--y1), -9% calc(var(--y1) + var(--h1)), 109% calc(var(--y1) + var(--h1)), 109% var(--top2), -9% var(--top2), -9% calc(var(--top2) + var(--h2)), 109% calc(var(--top2) + var(--h2)), 109% 109%, -9% 109%); }
+html[data-theme=blackout] [data-text]::after { text-shadow: calc(var(--shift) * var(--k, 1)) 0 #FFF; clip-path: polygon(-9% var(--y1), 109% var(--y1), 109% calc(var(--y1) + var(--h1)), -9% calc(var(--y1) + var(--h1)), -9% var(--top2), 109% var(--top2), 109% calc(var(--top2) + var(--h2)), -9% calc(var(--top2) + var(--h2))); }
 html[data-theme=blackout] h2 { --wide: 1.2; font-size: 24px; }
 html[data-theme=blackout] .title-row { margin-bottom: 20px; }
 html[data-theme=blackout] .title-row :is(h1, .actions) { flex: 0 0 100%; }
@@ -260,10 +264,11 @@ html[data-theme=blackout] .torn > div { position: absolute; inset: 0; }
 html[data-theme=blackout] .torn i { position: absolute; inset: 0; background: var(--src) 50% 30% / cover repeat-x; }
 html[data-theme=blackout] .torn .cold { filter: var(--cold); }
 html[data-theme=blackout] .torn .cut { background-position-x: calc(50% + var(--dx) * var(--k)); }
-html[data-theme=blackout] .torn .streak { background-size: 5000% 100%; }
+html[data-theme=blackout] .torn .streak { background-size: 5000% 22%; background-repeat: repeat; }
+html[data-theme=blackout] .torn .ghost { background-position-x: calc(50% + 11vw); mix-blend-mode: lighten; opacity: .5; }
 html[data-theme=blackout] .torn .run { background-size: 100% 4000%; }
-/* a colour multiplied over the picture with its own colours taken out, plus a little on top so it also shows in black areas */
-html[data-theme=blackout] .torn .leak { background: linear-gradient(rgb(var(--tint) / .38), rgb(var(--tint) / .38)), linear-gradient(rgb(var(--tint)), rgb(var(--tint))), linear-gradient(#808080, #808080), var(--src) calc(50% + var(--dx) * var(--k)) 30% / 700% 100%; background-blend-mode: normal, multiply, saturation, normal; filter: contrast(1.3) brightness(1.4); }
+/* the picture in a single colour. The metal wall is subtracted from it, so there is something to see on an all black or all white cover too */
+html[data-theme=blackout] .torn .leak { background: linear-gradient(rgb(var(--tint)), rgb(var(--tint))), linear-gradient(#808080, #808080), url(/wall.png) 60% 70% / 130% auto, var(--src) calc(50% + var(--dx) * var(--k)) 30% / cover; background-blend-mode: multiply, saturation, difference, normal; filter: brightness(1.7) contrast(1.8); }
 html[data-theme=blackout] .torn b { position: absolute; left: 0; right: 0; height: 18px; background: url(/tear.png) repeat-x; }
 /* washed-out light coming in from the top */
 html[data-theme=blackout] .torn::after { content: ''; position: absolute; inset: 0; background: radial-gradient(70% 42% at 72% -6%, rgb(226 220 240 / .5), transparent); }
@@ -342,6 +347,11 @@ html[data-theme=blackout] .np-chips { justify-content: flex-start; gap: 6px; }
 html[data-theme=blackout] .np:is([data-sound=slowed], [data-sound=daycore], [data-sound=slowedreverb]) .cut { background-position-x: calc(50% + var(--dx) * var(--k) * 1.6); }
 html[data-theme=blackout] .np:is([data-sound=nightcore], [data-sound=spedup]) .cut { background-position-x: calc(50% + var(--dx) * var(--k) * .4); }
 html[data-theme=blackout] .np[data-sound=slowedreverb] { --cold: grayscale(1) brightness(1.08) contrast(2.2) sepia(.2) hue-rotate(205deg); }
+html[data-theme=blackout] .np[data-sound=distorted] { --cold: grayscale(1) brightness(1.25) contrast(5) sepia(.2) hue-rotate(205deg); }
+html[data-theme=blackout] .np[data-sound=distorted] .cut { background-position-x: calc(50% + var(--dx) * var(--k) * 2.2); }
+html[data-theme=blackout] .np[data-sound=lowquality] .torn i { --src: var(--tiny); image-rendering: pixelated; }
+/* the row of sound styles already says it */
+html[data-theme=blackout] .np-chips [data-act=sound] { display: none; }
 
 /* settings and login */
 html[data-theme=blackout] .theme[aria-pressed] { border-color: #FFF; }
@@ -355,6 +365,16 @@ html[data-theme=blackout] .login h1 { font-size: 72px; }
   html[data-theme=blackout] .nav .brand { display: none; }
   html[data-theme=blackout] .queue { width: 100%; border-left: 0; }
   html[data-theme=blackout] .toast { right: 0; }
+}
+/* wide screens: the whole square cover in the middle, its left and right edges dragged out to fill the rest */
+@media (min-width: 721px) {
+  html[data-theme=blackout] .torn { --side: 45vh; }
+  html[data-theme=blackout] .np .torn { --side: var(--cover-h); }
+  html[data-theme=blackout] .flash .torn { --side: clamp(250px, 42vh, 420px); }
+  html[data-theme=blackout] .torn .cold :is(i:not([class]), .cut, .ghost) { background-size: auto 100%; background-repeat: no-repeat; }
+  html[data-theme=blackout] .torn .cut { background-position-x: calc(50% + var(--dx) * var(--k) * .5); }
+  html[data-theme=blackout] .torn .cold::before, html[data-theme=blackout] .torn .cold::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(50% - var(--side) / 2 + 1px); background: var(--src) 0 0 / 20000% 100%; }
+  html[data-theme=blackout] .torn .cold::after { inset: 0 0 0 auto; background-position-x: 100%; }
 }
 @media (max-height: 760px) { html[data-theme=blackout] .empty::before { opacity: .45; } } /* the text sits on the photo here */
 @media (prefers-reduced-motion: reduce) {

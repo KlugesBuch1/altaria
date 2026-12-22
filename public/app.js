@@ -198,8 +198,17 @@ function h(tag, props = {}, ...children) {
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) if (c != null && c !== false) el.append(c);
-  if (tag === 'h1') el.dataset.text = el.textContent; // Blackout draws page titles from this, with one slice out of place
+  if (tag === 'h1') sliceTitle(el);
   return el;
+}
+const hash = (text) => [...String(text)].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 16777619), 2166136261);
+// Blackout draws big titles from data-text with slices out of place. The same title is always cut the same way.
+function sliceTitle(el) {
+  const n = hash(el.textContent) >>> 8;
+  el.dataset.text = el.textContent;
+  el.style.setProperty('--y1', `${(28 + n % 24) / 100}em`);
+  el.style.setProperty('--y2', `${(66 + n % 13) / 100}em`);
+  el.style.setProperty('--shift', `${(n & 32 ? 1 : -1) * (6 + n % 4) / 100}em`);
 }
 const img = (src, cls = 'art') => src ? h('img', { class: cls, src, alt: '', loading: 'lazy' }) : h('div', { class: cls + ' blank' });
 const spinner = () => h('div', { class: 'loading' }, 'Loading…');
@@ -270,8 +279,7 @@ function cardRow(image, title, sub, href) {
 // The seed decides every cut, so a cover always breaks the same way. data-from is the damage level (1-3)
 // a layer shows up at; style.css does the rest. Pixels are never read, so cross-origin artwork is fine.
 function tornLayers(seed, image, leakFrom = 3) {
-  let n = 2166136261;
-  for (const c of String(seed)) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  let n = hash(seed);
   const random = () => { // mulberry32
     n = (n + 0x6D2B79F5) | 0;
     let t = Math.imul(n ^ (n >>> 15), 1 | n);
@@ -286,9 +294,22 @@ function tornLayers(seed, image, leakFrom = 3) {
   const layer = (cls, from, style) => h('i', { class: cls, 'data-from': from, style });
   const band = (top, height, left = 0, right = 0) => `clip-path:inset(${top}% ${right}% ${Math.max(0, 100 - top - height)}% ${left}%);`;
 
+  // Like band(), but the ends that stop inside the picture are broken off in blocks, one per `step` of height.
+  const jagged = (top, height, left, right, step, reach) => {
+    const l = [], r = [];
+    for (let y = top; y < top + height; y += step) {
+      const x1 = left && left + between(-reach, reach), x2 = 100 - (right && right + between(-reach, reach));
+      const end = Math.min(y + step, top + height).toFixed(2);
+      l.unshift(`${x1}% ${end}%`, `${x1}% ${y.toFixed(2)}%`);
+      r.push(`${x2}% ${y.toFixed(2)}%`, `${x2}% ${end}%`);
+    }
+    return `clip-path:polygon(${[...r, ...l].join()});`;
+  };
+
   // Eight bands down the part of the picture that is not faded out. Two next to each other stay whole so it can be recognised.
   const whole = 1 + Math.floor(random() * 3);
-  const free = shuffled([0, 1, 2, 3, 4, 5, 6, 7].filter((i) => i < whole || i > whole + 1));
+  const broken = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => i < whole || i > whole + 1);
+  const free = shuffled(broken);
   const place = () => (free.pop() ?? between(0, 6)) * 10; // the worst damage goes anywhere, but in thin pieces
   const cut = (from, tallest = 12) => {
     const part = random() < 0.4 ? between(25, 60) : 0; // some cuts only reach part of the way across
@@ -296,8 +317,10 @@ function tornLayers(seed, image, leakFrom = 3) {
     return layer('cut', from, band(place() + between(0, 4), between(2, tallest), left, right) +
       `--dx:${side() * between(4, 13)}vw;` + (random() < 0.35 ? `background-image:${url(artworkAt(src, 'badge'))};image-rendering:pixelated;` : ''));
   };
-  const streak = (from) => layer('streak', from, band(place() + between(0, 5), between(1.5, 5), ...(random() < 0.5 ? [between(0, 55), 0] : [0, between(0, 45)])) +
+  const streak = (from) => layer('streak', from, jagged(place() + between(0, 6), between(1.2, 3), ...(random() < 0.5 ? [between(10, 55), 0] : [0, between(10, 45)]), 0.4, 9) +
     `background-position:${between(15, 85)}% 0;`);
+  // The last part of a song: most of the bands that may break are thrown aside whole.
+  const wreck = () => shuffled(broken).slice(0, 5).map((i) => layer('cut', 3, band(i * 10 + between(0, 2), between(8, 11)) + `--dx:${side() * between(6, 14)}vw;`));
   // Ink running down: one thin row of the picture pulled downwards, each column to its own length.
   const run = (from) => {
     const top = between(56, 66), points = [`0 ${top}%`, `100% ${top}%`];
@@ -309,12 +332,19 @@ function tornLayers(seed, image, leakFrom = 3) {
     return layer('run', from, `clip-path:polygon(${points.join()});background-position:0 ${between(35, 65)}%;`);
   };
   const colours = shuffled(['42 60 255', '216 27 196', '150 12 28']);
-  const leak = (from, i) => layer('leak', from, band([0, 6, 7][i] * 10 + between(0, 9), between(0.8, 3.2), ...(random() < 0.5 ? [between(35, 70), 0] : [0, between(35, 70)])) +
-    `--tint:${colours[i]};--dx:${side() * between(10, 24)}vw;`);
+  // Pieces of the picture in one colour each, close together.
+  let y = between(4, 38);
+  const leak = (from, i) => {
+    const height = between(4, 8), [near, far] = [random() < 0.6 ? 0 : between(5, 30), between(15, 65)];
+    const el = layer('leak', from, jagged(y, height, ...(random() < 0.5 ? [near, far] : [far, near]), 1.3, 6) + `--tint:${colours[i]};--dx:${side() * between(3, 9)}vw;`);
+    y += height + between(-1.5, 4);
+    return el;
+  };
+  const pictures = `--src:${url(src)};--tiny:${url(artworkAt(src, 'badge'))}`;
 
   return [
-    h('div', { class: 'cold', style: `--src:${url(src)}` }, h('i'), run(2), cut(1), cut(1), cut(2), cut(2), streak(2), streak(2), cut(3, 6), cut(3, 6), cut(3, 6), cut(3, 4), streak(3)),
-    h('div', { style: `--src:${url(src)}` }, leak(leakFrom, 0), leak(3, 1), leak(3, 2)),
+    h('div', { class: 'cold', style: pictures }, h('i'), layer('ghost', 3), run(2), cut(1), cut(1), cut(2), cut(2), wreck(), streak(2), streak(2), cut(3, 6), cut(3, 4), streak(3)),
+    h('div', { style: pictures }, leak(leakFrom, 0), leak(3, 1), leak(3, 2)),
     h('b', { style: `top:${between(9, 50)}%;background-position-x:${between(0, 780)}px` }),
   ];
 }
@@ -634,7 +664,7 @@ function importLibraryFile() {
 
 // ---------- settings ----------
 const THEMES = [
-  ['blackout', 'Dropout', ['#000000', '#1C1C1C', '#A6A6A6', '#FFFFFF']],
+  ['blackout', 'Insanity', ['#000000', '#1C1C1C', '#A6A6A6', '#FFFFFF']],
   ['oxblood', 'Oxblood', ['#160A0A', '#5A1414', '#C88C80', '#EADFD3']],
   ['midnight', 'Midnight', ['#0B0F1A', '#2B3F7A', '#8FB3FF', '#E4E9F5']],
   ['forest', 'Forest', ['#0C140F', '#2F5B3F', '#9CCB8F', '#E3EBDD']],
@@ -1281,7 +1311,12 @@ audio.addEventListener('timeupdate', () => {
 });
 
 $('.np-styles').append(...STYLES.map((st) =>
-  h('button', { class: 'chip', role: 'radio', 'data-style': st.id, onclick: () => setSound({ style: st.id }) }, st.label)));
+  h('button', { class: 'chip', role: 'radio', 'data-style': st.id, onclick: () => setSound({ style: st.id }) }, st.label)),
+h('button', { class: 'chip', role: 'radio', 'data-style': 'custom', onclick: () => { // starts from what is playing; its sliders are in Settings
+  setSound({ ...sound, style: 'custom' });
+  hideNowPlaying();
+  location.hash = '#/settings';
+} }, 'Custom'));
 
 // Blackout only: shrinks a big title from `from` px until it takes at most `lines` lines, down to `to` px.
 // Returns whether it fits. If not, it takes the lines it needs, so nothing is ever cut off.
@@ -1296,6 +1331,7 @@ function shrink(el, lines, from, to) {
 function fitTitles() {
   for (const el of all('.np-meta .title, .hero h1')) {
     el.style.cssText = '';
+    sliceTitle(el);
     if (!isBlackout() || !el.offsetParent) continue;
     const max = parseFloat(getComputedStyle(el).fontSize);
     el.style.overflowWrap = 'normal'; // no broken words while a smaller size would do
