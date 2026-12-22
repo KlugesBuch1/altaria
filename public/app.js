@@ -622,9 +622,13 @@ function localPlaylistView(id, main) {
 
 // ---------- backup file ----------
 function exportLibrary() {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ ...lib.toJSON(), exportedAt: new Date().toISOString() })], { type: 'application/json' }));
-  h('a', { href: url, download: `altaria-library-${new Date().toISOString().slice(0, 10)}.json` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile(new File([JSON.stringify({ ...lib.toJSON(), exportedAt: new Date().toISOString() })],
+    `altaria-library-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' }));
+}
+function saveFile(file) {
+  const url = URL.createObjectURL(file);
+  h('a', { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000); // big files take a while to be written
 }
 
 function importLibraryFile() {
