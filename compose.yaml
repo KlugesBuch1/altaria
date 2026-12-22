@@ -1,0 +1,15 @@
+services:
+  altaria:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ALTARIA_USERS: ${ALTARIA_USERS:?set ALTARIA_USERS=name:password in .env}
+    volumes:
+      - altaria-data:/app/data
+
+volumes:
+  altaria-data:
+    # Fixed name, so it is the same volume the plain docker run setup uses.
+    name: altaria-data

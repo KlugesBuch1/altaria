@@ -64,6 +64,20 @@ It runs on <http://localhost:3000>. To have it start after a reboot, turn on
 "Start Docker Desktop when you sign in" in Docker Desktop's settings. Updating
 works the same as on Linux.
 
+### Docker Compose
+
+Instead of the `docker build` and `docker run` lines above, on either system,
+put your login in a file named `.env` next to `compose.yaml`:
+
+```sh
+ALTARIA_USERS='you:a-long-password'
+```
+
+Then run `docker compose up -d --build`. To update: `git pull` and run it
+again. It uses the same `altaria-data` volume, so when switching from
+`docker run`, remove the old container first with `docker rm -f altaria`; your
+library stays.
+
 ### HTTPS
 
 Phones only install the PWA over HTTPS (or on `localhost`). The simplest ways,
