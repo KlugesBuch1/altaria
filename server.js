@@ -22,10 +22,8 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
-  '.svg': 'image/svg+xml',
   '.ttf': 'font/ttf',
 };
 
@@ -58,7 +56,7 @@ export function rewritePlaylist(text, baseUrl) {
   }).join('\n');
 }
 
-// Same order as the Flutter app: full streams before previews, progressive first, then aac.
+// Full streams before previews, progressive first, then aac.
 export function playbackOrder(track) {
   const all = (track?.media?.transcodings ?? []).filter(
     (t) => t.url && ['progressive', 'hls'].includes(t.format?.protocol));

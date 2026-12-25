@@ -1,5 +1,5 @@
 // The library document: favorites, playlists and history. Shared by the app,
-// the export file and (later) server sync, so it stays plain JSON.
+// the export file and server sync, so it stays plain JSON.
 export const HISTORY_LIMIT = 500;
 
 const isTrack = (t) => t && typeof t === 'object' && Number.isInteger(t.id) && typeof t.title === 'string';
