@@ -451,7 +451,7 @@ async function searchView(params, main) {
   const q = params.get('q') ?? '';
   const kind = params.get('kind') ?? 'tracks';
   const suggest = h('datalist', { id: 'suggest' });
-  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search, or paste a SoundCloud link', 'aria-label': 'Search', list: 'suggest', autocomplete: 'off' });
+  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search, or paste a SoundCloud link', 'aria-label': 'Search', list: 'suggest', autocomplete: 'off', enterkeyhint: 'search' });
   const fill = (words) => suggest.replaceChildren(...[...new Set(words)].slice(0, 10).map((w) => h('option', { value: w })));
   let typing;
   input.addEventListener('input', (e) => {
