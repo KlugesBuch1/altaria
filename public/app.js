@@ -472,7 +472,10 @@ async function searchView(params, main) {
     if (!v || await openLink(v)) return;
     lib.searches = [v, ...lib.searches.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 20);
     lib.save('searches');
+    const before = location.hash;
     location.hash = `#/search?q=${encodeURIComponent(v)}&kind=${kind}`;
+    // The same search again is no hashchange, so run it here.
+    if (location.hash === before) route();
   } }, input, suggest);
   const tabs = h('div', { class: 'tabs', role: 'tablist' }, ['tracks', 'playlists', 'users'].map((k) =>
     h('a', { href: `#/search?q=${encodeURIComponent(q)}&kind=${k}`, class: k === kind ? 'on' : '', role: 'tab', 'aria-selected': k === kind },
