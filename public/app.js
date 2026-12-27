@@ -455,8 +455,8 @@ async function searchView(params, main) {
   const fill = (words) => suggest.replaceChildren(...[...new Set(words)].slice(0, 10).map((w) => h('option', { value: w })));
   let typing;
   input.addEventListener('input', (e) => {
-    // Picking a suggestion searches right away.
-    if (e.inputType === 'insertReplacementText' || e.inputType === undefined) return form.requestSubmit();
+    // Picking a suggestion searches right away. Phone autocorrect sends the same event, so check the list.
+    if ((e.inputType === 'insertReplacementText' || e.inputType === undefined) && [...suggest.children].some((o) => o.value === input.value)) return form.requestSubmit();
     const v = input.value.trim();
     clearTimeout(typing);
     const recent = lib.searches.filter((x) => x.toLowerCase().startsWith(v.toLowerCase()));
