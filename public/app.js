@@ -588,7 +588,17 @@ function libraryView(params, main) {
       h('span', { class: 'sub' }, `${tracks.length} tracks`),
       tracks.length > 0 && h('button', { class: 'btn play', onclick: () => play(tracks, 0) }, 'Play'),
       h('button', { class: 'btn ghost', onclick: importDialog }, 'Import from SoundCloud')));
-    main.append(tracks.length ? trackList(tracks) : h('div', { class: 'empty' }, 'Tap ♡ on any track, or import the public likes of a SoundCloud profile.'));
+    if (!tracks.length) return main.append(h('div', { class: 'empty' }, 'Tap ♡ on any track, or import the public likes of a SoundCloud profile.'));
+    const list = trackList(tracks);
+    const none = h('div', { class: 'empty', hidden: true }, 'No favorites match.');
+    const input = h('input', { class: 'input', type: 'search', placeholder: 'Search favorites', 'aria-label': 'Search favorites', autocomplete: 'off', enterkeyhint: 'search', oninput: () => {
+      const words = input.value.toLowerCase().split(/\s+/);
+      // Rows are only hidden, so a tapped match still plays on through all favorites.
+      tracks.forEach((t, i) => { list.children[i].hidden = !words.every((w) => `${t.title} ${artist(t)}`.toLowerCase().includes(w)); });
+      none.hidden = [...list.children].some((row) => !row.hidden);
+    } });
+    // Results are already there while typing, so Enter just closes the phone keyboard.
+    main.append(h('form', { class: 'toolbar', onsubmit: (e) => { e.preventDefault(); input.blur(); } }, input), list, none);
   } else if (tab === 'playlists') {
     main.append(h('div', { class: 'toolbar' },
       h('button', { class: 'btn', onclick: async () => { const pl = await newPlaylist(); if (pl) location.hash = `#/local/${pl.id}`; } }, 'New playlist'),
