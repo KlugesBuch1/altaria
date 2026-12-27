@@ -2,7 +2,7 @@
 // API calls and audio always go to the network.
 const CACHE = 'altaria-v7';
 const SHELL = ['/', '/index.html', '/app.js', '/library.js', '/queue.js', '/sound.js', '/style.css', '/manifest.webmanifest',
-  '/fonts/Jost-Bold.ttf', '/fonts/Anton-Regular.ttf', '/grain.png', '/room.png', '/wall.png', '/tear.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+  '/fonts/Jost-Bold.ttf', '/fonts/Anton-Regular.ttf', '/grain.png', '/room.png', '/wall.png', '/tear.png', '/icons/icon-192.png?v=2', '/icons/icon-512.png?v=2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
